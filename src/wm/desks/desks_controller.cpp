@@ -418,6 +418,7 @@ void DesksController::assignWindow(Window *window, Desk *desk)
 
 void DesksController::updateDeskVisibility()
 {
+    const WindowManager::ScopedWorkAreaBatch workAreaBatch(m_manager);
     for (Window *window : std::vector<Window *>(m_manager->windows())) {
         if (m_manager->hasWindow(window)) {
             const Desk *desk = deskOf(window);
@@ -428,6 +429,7 @@ void DesksController::updateDeskVisibility()
 
 void DesksController::updateDeskVisibility(Window *window)
 {
+    const WindowManager::ScopedWorkAreaBatch workAreaBatch(m_manager);
     const Desk *desk = deskOf(window);
     window->setDeskHidden(desk && !desk->isActive());
     for (Window *child : std::vector<Window *>(window->transientChildren())) {
@@ -464,6 +466,7 @@ void DesksController::activateDeskInternal(Desk *desk, bool updateWindowActivati
         assignWindow(dragged, desk);
 
     // Active first, so windows losing activation on the old desk do not pass it on there.
+    const WindowManager::ScopedWorkAreaBatch workAreaBatch(m_manager);
     m_activeDesk = desk;
     // The ending desk shows before the old one hides.
     desk->activate(updateWindowActivation);

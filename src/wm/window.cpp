@@ -475,6 +475,10 @@ void Window::setDeskHidden(bool hidden)
         observer->onWindowDeskHiddenChanged(this);
     });
     onEffectiveVisibilityChanged(wasVisible);
+    if (!hidden && m_state && m_state->hasPendingWorkAreaChanged()
+        && (!m_manager || !m_manager->isBatchingWorkAreas())) {
+        m_state->onEvent(WMEvent(WMEventType::WorkAreaChanged));
+    }
 }
 
 void Window::onEffectiveVisibilityChanged(bool wasVisible)

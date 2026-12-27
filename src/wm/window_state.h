@@ -46,6 +46,8 @@ public:
 
     void onEvent(const WMEvent& event);
 
+    bool hasPendingWorkAreaChanged() const { return m_pendingWorkAreaChanged; }
+
     bool hasRestoreBounds() const { return m_restoreBounds.has_value(); }
     base::Rect restoreBounds() const { return m_restoreBounds.value_or(base::Rect()); }
     void setRestoreBounds(const base::Rect& bounds) { m_restoreBounds = bounds; }
@@ -68,6 +70,7 @@ private:
     Window* m_window = nullptr;
     WindowStateType m_type = WindowStateType::Normal;
     std::optional<base::Rect> m_restoreBounds;
+    bool m_pendingWorkAreaChanged = false;
 
     // Bottom to top.
     std::vector<WindowStateType> m_restoreHistory;

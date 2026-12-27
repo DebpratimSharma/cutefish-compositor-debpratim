@@ -516,8 +516,34 @@ bool WindowManager::hasMaximizedWindow(const base::Rect &outputBounds) const
     });
 }
 
+WindowManager::ScopedWorkAreaBatch::ScopedWorkAreaBatch(WindowManager *manager)
+    : m_manager(manager)
+{
+    if (m_manager)
+        ++m_manager->m_workAreaBatchDepth;
+}
+
+WindowManager::ScopedWorkAreaBatch::~ScopedWorkAreaBatch()
+{
+    if (!m_manager || m_manager->m_workAreaBatchDepth == 0
+        || --m_manager->m_workAreaBatchDepth > 0)
+        return;
+    if (std::exchange(m_manager->m_workAreasDirty, false))
+        m_manager->updateWorkAreas();
+    const WMEvent event(WMEventType::WorkAreaChanged);
+    for (Window *window : std::vector<Window *>(m_manager->m_stackingOrder)) {
+        if (m_manager->hasWindow(window) && !window->isDeskHidden() && window->state()
+            && window->state()->hasPendingWorkAreaChanged())
+            window->state()->onEvent(event);
+    }
+}
+
 void WindowManager::updateWorkAreas()
 {
+    if (m_workAreaBatchDepth > 0) {
+        m_workAreasDirty = true;
+        return;
+    }
     std::vector<base::Rect> maximized;
     if (m_exclusiveZones.hasYieldingZone()) {
         for (const OutputArea &area : outputAreas()) {

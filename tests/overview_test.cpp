@@ -36,6 +36,7 @@
 #include "wm/toplevel_event_handler.h"
 #include "wm/window.h"
 #include "wm/window_manager.h"
+#include "wm/window_observer.h"
 #include "wm/window_state.h"
 
 using namespace cutefish;
@@ -1450,4 +1451,76 @@ TEST_F(OverviewTest, DockStaysShownAndClearOfWindowsInOverview)
     overview->exit();
     settle();
     EXPECT_EQ(DockAutoHideState::Hidden, layout.autoHideState(dock));
+}
+
+TEST_F(OverviewTest, MaximizedWindowOnInactiveDeskKeepsFullBoundsAcrossDeskSwitch)
+{
+    DockLayoutManager layout {&manager};
+    layout.setBehavior(DockAutoHideBehavior::WhenObstructed);
+
+    Window *panel = makeWindow(base::Rect(0, 0, 1000, 30));
+    panel->setRole(WindowRole::Panel);
+    panel->setFocusPolicy(FocusPolicy::NoFocus);
+    manager.setExclusiveZone(panel, ScreenEdge::Top, 30);
+
+    Window *dock = makeWindow(base::Rect(200, 740, 600, 60));
+    dock->setRole(WindowRole::Dock);
+    dock->setFocusPolicy(FocusPolicy::NoFocus);
+    manager.setExclusiveZone(dock, ScreenEdge::Bottom, 60, {}, true);
+
+    const base::Rect kFullMaximized(0, 30, 1000, 770);
+    const base::Rect kDockReserved(0, 30, 1000, 710);
+
+    Window *snappedOnDesk1 = makeWindow(base::Rect(100, 80, 400, 500));
+    ASSERT_NE(nullptr, desks->newDesk(DesksCreationRemovalSource::Keyboard));
+
+    desks->activateDesk(desk(1), DesksSwitchSource::DeskSwitchShortcut);
+    Window *maximized = makeWindow(base::Rect(100, 100, 400, 300));
+    maximized->maximize();
+    Window *snappedOnDesk2 = makeWindow(base::Rect(50, 50, 300, 300));
+    snappedOnDesk2->snapPrimary();
+    ASSERT_EQ(kFullMaximized, maximized->bounds());
+    ASSERT_EQ(base::Rect(0, 30, 500, 770), snappedOnDesk2->bounds());
+
+    struct BoundsRecorder : WindowObserver {
+        std::vector<base::Rect> changes;
+        void onWindowBoundsChanged(Window *window, const base::Rect &) override
+        {
+            changes.push_back(window->bounds());
+        }
+    } recorder;
+    maximized->addObserver(&recorder);
+
+    // Switching to Desk 1 shows the dock and shrinks Desk 1's work area, without resizing the
+    // maximized window (or sibling windows stacked above it) while hidden on Desk 2.
+    desks->activateDesk(desk(0), DesksSwitchSource::DeskSwitchShortcut);
+    EXPECT_TRUE(maximized->isDeskHidden());
+    EXPECT_EQ(kDockReserved, manager.workAreaForOutput(kOutput));
+    EXPECT_EQ(kFullMaximized, maximized->bounds());
+    EXPECT_EQ(base::Rect(0, 30, 500, 770), snappedOnDesk2->bounds());
+    EXPECT_TRUE(recorder.changes.empty());
+
+    snappedOnDesk1->snapPrimary();
+    EXPECT_EQ(base::Rect(0, 30, 500, 710), snappedOnDesk1->bounds());
+
+    // Opening Overview on Desk 1 and switching back to Desk 2 leaves the maximized window at
+    // full bounds with zero transient resize or surface-size lag.
+    ASSERT_TRUE(overview->enter());
+    settle();
+    desks->activateDesk(desk(1), DesksSwitchSource::DeskSwitchShortcut);
+    EXPECT_FALSE(maximized->isDeskHidden());
+    EXPECT_EQ(kFullMaximized, maximized->bounds());
+    EXPECT_EQ(base::Rect(0, 30, 500, 770), snappedOnDesk2->bounds());
+    EXPECT_TRUE(recorder.changes.empty());
+
+    // A permanent exclusive-zone change made while hidden still takes effect once Desk 2 returns.
+    overview->exit();
+    settle();
+    desks->activateDesk(desk(0), DesksSwitchSource::DeskSwitchShortcut);
+    manager.setExclusiveZone(dock, ScreenEdge::Bottom, 60, {}, false);
+    EXPECT_EQ(kFullMaximized, maximized->bounds());
+
+    desks->activateDesk(desk(1), DesksSwitchSource::DeskSwitchShortcut);
+    EXPECT_EQ(kDockReserved, maximized->bounds());
+    maximized->removeObserver(&recorder);
 }

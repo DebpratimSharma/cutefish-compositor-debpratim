@@ -235,12 +235,25 @@ public:
     void onWindowTargetBoundsChanged(Window *window, const base::Rect &oldBounds,
                                      const base::Rect &newBounds);
 
+    class ScopedWorkAreaBatch
+    {
+    public:
+        explicit ScopedWorkAreaBatch(WindowManager *manager);
+        ScopedWorkAreaBatch(const ScopedWorkAreaBatch &) = delete;
+        ScopedWorkAreaBatch &operator=(const ScopedWorkAreaBatch &) = delete;
+        ~ScopedWorkAreaBatch();
+
+    private:
+        WindowManager *m_manager = nullptr;
+    };
+
     void setExclusiveZone(const void *token, ScreenEdge edge, int thickness,
                           const std::string &outputName = {}, bool yieldsToMaximized = false);
     void clearExclusiveZone(const void *token);
     bool hasMaximizedWindow(const base::Rect &outputBounds) const;
     void setDockHidden(const Window *dock, bool hidden);
     void updateWorkAreas();
+    bool isBatchingWorkAreas() const { return m_workAreaBatchDepth > 0; }
 
     void setSurfaceOwner(compositor::Surface *surface, Window *owner);
     void clearSurfaceOwner(compositor::Surface *surface);
@@ -424,6 +437,8 @@ private:
     std::vector<OutputArea> m_outputAreas;
     ExclusiveZones m_exclusiveZones;
     std::vector<base::Rect> m_maximizedOutputs;
+    int m_workAreaBatchDepth = 0;
+    bool m_workAreasDirty = false;
     std::set<const Window *> m_hiddenDocks;
     std::map<compositor::Surface *, ShellWindowMetadata> m_shellMetadata;
     std::map<const Window *, std::string> m_windowOutputs;

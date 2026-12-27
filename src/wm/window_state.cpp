@@ -150,6 +150,11 @@ void WindowState::onEvent(const WMEvent &event)
         break;
     }
     case WMEventType::WorkAreaChanged:
+        if (m_window->isDeskHidden()) {
+            m_pendingWorkAreaChanged = true;
+            break;
+        }
+        m_pendingWorkAreaChanged = false;
         if (!m_window->manager()->outputBounds().isEmpty())
             updateBoundsFromState(m_type);
         break;
