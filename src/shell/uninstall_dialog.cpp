@@ -223,7 +223,11 @@ UninstallDialog::UninstallDialog(Shell *shell)
 {
 }
 
-UninstallDialog::~UninstallDialog() = default;
+UninstallDialog::~UninstallDialog()
+{
+    *m_alive = false;
+    m_closing.clear();
+}
 
 bool UninstallDialog::isOpen() const
 {
@@ -278,9 +282,11 @@ void UninstallDialog::open(const UninstallTarget &target)
     }
     m_content->setTarget(target);
     const std::string name = target.appName.empty() ? target.desktopId : target.appName;
-    m_window->shellSurface()->setTitle(target.valid() ? format(tr("Uninstall “{name}”?"), {{"name", name}})
-                                                    : format(tr("“{name}” cannot be uninstalled"),
-                                                             {{"name", name}}));
+    if (m_window->shellSurface()) {
+        m_window->shellSurface()->setTitle(target.valid() ? format(tr("Uninstall “{name}”?"), {{"name", name}})
+                                                        : format(tr("“{name}” cannot be uninstalled"),
+                                                                 {{"name", name}}));
+    }
     resize();
     if (!m_window->isShown())
         m_window->show();
@@ -311,9 +317,15 @@ void UninstallDialog::close()
     if (!m_window)
         return;
     m_window->hide();
-    std::shared_ptr<ShellWindow> doomed(std::move(m_window));
+    ShellWindow *raw = m_window.get();
+    m_closing.push_back(std::move(m_window));
     m_content = nullptr;
-    core::mainLoop()->post([doomed] {});
+    std::weak_ptr<bool> alive = m_alive;
+    core::mainLoop()->post([this, alive, raw] {
+        if (alive.expired())
+            return;
+        std::erase_if(m_closing, [raw](const std::unique_ptr<ShellWindow> &w) { return w.get() == raw; });
+    });
 }
 
 void UninstallDialog::finish(bool accepted)

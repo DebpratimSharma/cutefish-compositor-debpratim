@@ -985,7 +985,11 @@ void LaunchpadView::openMenu(LaunchpadCell *cell, ui::PointF windowPosition)
         menu->setItemVisible(removeFromDock, pinned);
         if (launchpad.canUninstall(id)) {
             menu->addSeparator();
-            menu->addItem(tr("Uninstall…"), [&launchpad, id] { launchpad.requestUninstall(id); });
+            std::weak_ptr<bool> alive = m_alive;
+            menu->addItem(tr("Uninstall…"), [alive, &launchpad, id] {
+                if (!alive.expired())
+                    launchpad.requestUninstall(id);
+            });
         }
     }
     std::weak_ptr<bool> alive = m_alive;

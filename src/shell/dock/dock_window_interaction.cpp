@@ -638,7 +638,9 @@ void DockWindow::dropEnter(ui::DropOffer *offer, const ui::PointF &position)
                             types.push_back(base::mime::typeForFile(path));
                         return types;
                     },
-                    [this](std::vector<std::string> types) {
+                    [this, alive = m_alive, generation = m_drop.generation](std::vector<std::string> types) {
+                        if (!*alive || generation != m_drop.generation)
+                            return;
                         m_drop.fileTypes = std::move(types);
                         dropMove(m_drop.position);
                     });

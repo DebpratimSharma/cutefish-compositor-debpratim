@@ -94,6 +94,7 @@ bool hasExt(const char *list, const char *name)
 struct CrossGpuBlitter::Impl {
     struct Target {
         EGLDisplay display = EGL_NO_DISPLAY;
+        std::shared_ptr<bool> displayAlive;
         gbm_surface *surface = nullptr;
         EGLSurface eglSurface = EGL_NO_SURFACE;
         base::Size size;
@@ -101,8 +102,10 @@ struct CrossGpuBlitter::Impl {
 
         ~Target()
         {
-            if (display != EGL_NO_DISPLAY && eglSurface != EGL_NO_SURFACE)
+            if (display != EGL_NO_DISPLAY && eglSurface != EGL_NO_SURFACE
+                && (!displayAlive || *displayAlive)) {
                 eglDestroySurface(display, eglSurface);
+            }
             if (surface)
                 gbm_surface_destroy(surface);
         }
@@ -117,6 +120,7 @@ struct CrossGpuBlitter::Impl {
     uint32_t format = DRM_FORMAT_XRGB8888;
     gbm_device *gbm = nullptr;
     EGLDisplay display = EGL_NO_DISPLAY;
+    std::shared_ptr<bool> displayAlive = std::make_shared<bool>(true);
     EGLConfig config = nullptr;
     EGLContext context = EGL_NO_CONTEXT;
     std::shared_ptr<Target> target;
@@ -188,6 +192,7 @@ struct CrossGpuBlitter::Impl {
             if (context != EGL_NO_CONTEXT)
                 eglDestroyContext(display, context);
             eglMakeCurrent(display, EGL_NO_SURFACE, EGL_NO_SURFACE, EGL_NO_CONTEXT);
+            *displayAlive = false;
             eglTerminate(display);
         }
         target.reset();
@@ -352,6 +357,7 @@ bool CrossGpuBlitter::ensureSurface(const base::Size &size, const std::vector<ui
 
     auto next = std::make_shared<Impl::Target>();
     next->display = m_impl->display;
+    next->displayAlive = m_impl->displayAlive;
 
     // Prefer non-linear scanout modifiers (e.g. NVIDIA block-linear VRAM tiles).
     std::vector<uint64_t> tiled;

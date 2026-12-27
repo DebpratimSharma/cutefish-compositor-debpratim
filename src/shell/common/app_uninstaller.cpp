@@ -9,6 +9,7 @@
 #include <cerrno>
 #include <cstdio>
 #include <filesystem>
+#include <poll.h>
 #include <set>
 #include <sys/wait.h>
 #include <unistd.h>
@@ -102,6 +103,13 @@ AppUninstaller::CommandOutput runCommandBlocking(const std::string &program,
         return output;
     }
 
+    std::vector<char *> argv;
+    argv.reserve(args.size() + 2);
+    argv.push_back(const_cast<char *>(resolved.c_str()));
+    for (const std::string &arg : args)
+        argv.push_back(const_cast<char *>(arg.c_str()));
+    argv.push_back(nullptr);
+
     const pid_t pid = fork();
     if (pid < 0) {
         close(stdoutPipe[0]);
@@ -118,12 +126,6 @@ AppUninstaller::CommandOutput runCommandBlocking(const std::string &program,
         close(stdoutPipe[1]);
         close(stderrPipe[0]);
         close(stderrPipe[1]);
-        std::vector<char *> argv;
-        argv.reserve(args.size() + 2);
-        argv.push_back(const_cast<char *>(resolved.c_str()));
-        for (const std::string &arg : args)
-            argv.push_back(const_cast<char *>(arg.c_str()));
-        argv.push_back(nullptr);
         execv(resolved.c_str(), argv.data());
         _exit(127);
     }
@@ -131,21 +133,34 @@ AppUninstaller::CommandOutput runCommandBlocking(const std::string &program,
     close(stdoutPipe[1]);
     close(stderrPipe[1]);
 
-    const auto drain = [](int fd, std::string &dest) {
-        char buf[4096];
-        for (;;) {
-            const ssize_t n = read(fd, buf, sizeof(buf));
-            if (n > 0)
-                dest.append(buf, size_t(n));
-            else if (n < 0 && errno == EINTR)
+    // Drain stdout and stderr concurrently so large output on either stream
+    // cannot fill the pipe buffer and deadlock the child before waitpid().
+    std::array<pollfd, 2> fds {{{stdoutPipe[0], POLLIN, 0}, {stderrPipe[0], POLLIN, 0}}};
+    std::array<std::string *, 2> dests {{&output.standardOutput, &output.standardError}};
+    char buf[4096];
+    while (fds[0].fd >= 0 || fds[1].fd >= 0) {
+        const int ready = poll(fds.data(), fds.size(), -1);
+        if (ready < 0) {
+            if (errno == EINTR)
                 continue;
-            else
-                break;
+            break;
         }
-        close(fd);
-    };
-    drain(stdoutPipe[0], output.standardOutput);
-    drain(stderrPipe[0], output.standardError);
+        for (size_t i = 0; i < fds.size(); ++i) {
+            if (fds[i].fd < 0 || fds[i].revents == 0)
+                continue;
+            const ssize_t n = read(fds[i].fd, buf, sizeof(buf));
+            if (n > 0) {
+                dests[i]->append(buf, size_t(n));
+            } else if (n == 0 || (errno != EINTR && errno != EAGAIN)) {
+                close(fds[i].fd);
+                fds[i].fd = -1;
+            }
+        }
+    }
+    for (const pollfd &p : fds) {
+        if (p.fd >= 0)
+            close(p.fd);
+    }
 
     int status = 0;
     while (waitpid(pid, &status, 0) < 0 && errno == EINTR) {
@@ -473,14 +488,15 @@ void AppUninstaller::inspect(const std::string &idOrPath, std::function<void(Uni
     std::weak_ptr<bool> alive = m_alive;
     std::erase_if(m_inspectJobs, [](const base::Job &job) { return !job.isPending(); });
     m_inspectJobs.push_back(runOnFileThread(
-            [this, entryCopy, env] { return inspectEntry(entryCopy); },
+            [entryCopy, env] { return inspectEntry(entryCopy, env); },
             [alive, done = std::move(done)](UninstallTarget target) {
                 if (!alive.expired() && done)
                     done(std::move(target));
             }));
 }
 
-UninstallTarget AppUninstaller::inspectEntry(const base::DesktopEntry &entry) const
+UninstallTarget AppUninstaller::inspectEntry(const base::DesktopEntry &entry,
+                                             const Environment &environment)
 {
     UninstallTarget target;
     target.desktopId = entry.id;
@@ -488,7 +504,8 @@ UninstallTarget AppUninstaller::inspectEntry(const base::DesktopEntry &entry) co
     target.appName = entry.name.empty() ? entry.id : entry.name;
     target.iconName = entry.icon;
 
-    if (!canUninstall(entry)) {
+    if (entry.path.empty() || entry.hidden || isProtectedDesktopId(entry.id)
+        || (entry.noDisplay && !entry.bundle)) {
         target.isProtected = true;
         target.protectedReason = tr("System and core applications cannot be uninstalled.");
         return target;
@@ -500,7 +517,7 @@ UninstallTarget AppUninstaller::inspectEntry(const base::DesktopEntry &entry) co
         target.kind = UninstallKind::Bundle;
         target.desktopPath = bundle.empty() ? entry.path : bundle;
         target.userScope = isUserWritable(target.desktopPath);
-        target.userDataPaths = collectCandidateUserDataPaths(target, m_environment);
+        target.userDataPaths = collectCandidateUserDataPaths(target, environment);
         return target;
     }
 
@@ -511,15 +528,15 @@ UninstallTarget AppUninstaller::inspectEntry(const base::DesktopEntry &entry) co
 
     // 2. Flatpak apps.
     const std::string xFlatpak = readDesktopKey(normPath, "X-Flatpak");
-    const bool inUserFlatpak = pathStartsWith(normPath, m_environment.dataDir + "/flatpak/exports/share/applications");
+    const bool inUserFlatpak = pathStartsWith(normPath, environment.dataDir + "/flatpak/exports/share/applications");
     const bool inSystemFlatpak = pathStartsWith(normPath, "/var/lib/flatpak/exports/share/applications");
     if (!xFlatpak.empty() || inUserFlatpak || inSystemFlatpak
         || (execBase == "flatpak" && std::find(execTokens.begin(), execTokens.end(), "run") != execTokens.end())) {
         target.kind = UninstallKind::Flatpak;
         target.packageName = !xFlatpak.empty() ? xFlatpak : entry.id;
         target.userScope = inUserFlatpak;
-        if (!inUserFlatpak && !inSystemFlatpak && m_environment.runSync) {
-            const auto out = m_environment.runSync("flatpak", {"info", "--user", target.packageName});
+        if (!inUserFlatpak && !inSystemFlatpak && environment.runSync) {
+            const auto out = environment.runSync("flatpak", {"info", "--user", target.packageName});
             target.userScope = (out.exitCode == 0);
         }
         return target;
@@ -537,12 +554,12 @@ UninstallTarget AppUninstaller::inspectEntry(const base::DesktopEntry &entry) co
             const size_t underscore = stem.find('_');
             target.packageName = underscore == std::string::npos ? stem : stem.substr(0, underscore);
         }
-        target.userDataPaths = collectCandidateUserDataPaths(target, m_environment);
+        target.userDataPaths = collectCandidateUserDataPaths(target, environment);
         return target;
     }
 
     // 4. User-local .desktop entries (PWAs, AppImages, overrides, custom launchers).
-    const bool inUserApps = pathStartsWith(normPath, m_environment.userApplicationsDir);
+    const bool inUserApps = pathStartsWith(normPath, environment.userApplicationsDir);
     if (inUserApps) {
         // Check for Chromium/Brave/Chrome/Edge/Vivaldi/Opera PWA flags.
         std::string pwaAppId;
@@ -563,13 +580,13 @@ UninstallTarget AppUninstaller::inspectEntry(const base::DesktopEntry &entry) co
             target.pwaProfileDir = pwaProfileDir;
             target.browserConfigDir = browserDir;
             target.userScope = true;
-            target.userDataPaths = collectCandidateUserDataPaths(target, m_environment);
+            target.userDataPaths = collectCandidateUserDataPaths(target, environment);
             return target;
         }
 
         // Check if this user .desktop shadows a system .desktop entry.
-        for (const std::string &sysDir : m_environment.systemApplicationsDirs) {
-            if (pathStartsWith(sysDir, m_environment.userApplicationsDir))
+        for (const std::string &sysDir : environment.systemApplicationsDirs) {
+            if (pathStartsWith(sysDir, environment.userApplicationsDir))
                 continue;
             std::error_code error;
             const std::string candidate = sysDir + '/' + fs::path(normPath).filename().string();
@@ -586,16 +603,16 @@ UninstallTarget AppUninstaller::inspectEntry(const base::DesktopEntry &entry) co
             if (fs::is_regular_file(execProgram, error) && isUserWritable(execProgram))
                 target.standaloneTargetPath = normalizePath(execProgram);
         }
-        target.userDataPaths = collectCandidateUserDataPaths(target, m_environment);
+        target.userDataPaths = collectCandidateUserDataPaths(target, environment);
         return target;
     }
 
     // 5. System .desktop entry: check dpkg ownership (APT / .deb packages).
-    if (m_environment.runSync) {
+    if (environment.runSync) {
         const auto queryOwner = [&](const std::string &filePath) -> std::string {
             if (filePath.empty())
                 return {};
-            const auto out = m_environment.runSync("dpkg-query", {"-S", filePath});
+            const auto out = environment.runSync("dpkg-query", {"-S", filePath});
             if (out.exitCode != 0)
                 return {};
             const size_t colon = out.standardOutput.find(':');
@@ -623,7 +640,7 @@ UninstallTarget AppUninstaller::inspectEntry(const base::DesktopEntry &entry) co
                 return target;
             }
 
-            const auto meta = m_environment.runSync(
+            const auto meta = environment.runSync(
                     "dpkg-query", {"-W", "-f=${Package}\t${Essential}\t${Priority}\n", pkg});
             if (meta.exitCode == 0) {
                 const std::vector<std::string> fields = base::strings::split(
@@ -638,7 +655,7 @@ UninstallTarget AppUninstaller::inspectEntry(const base::DesktopEntry &entry) co
                 }
             }
 
-            const auto rdeps = m_environment.runSync("apt-cache", {"rdepends", "--installed", pkg});
+            const auto rdeps = environment.runSync("apt-cache", {"rdepends", "--installed", pkg});
             if (rdeps.exitCode == 0) {
                 for (const std::string &raw : base::strings::split(rdeps.standardOutput, '\n')) {
                     const std::string dep(base::strings::trimmed(raw));
@@ -653,7 +670,7 @@ UninstallTarget AppUninstaller::inspectEntry(const base::DesktopEntry &entry) co
 
             target.kind = UninstallKind::AptPackage;
             target.packageName = pkg;
-            target.userDataPaths = collectCandidateUserDataPaths(target, m_environment);
+            target.userDataPaths = collectCandidateUserDataPaths(target, environment);
             return target;
         }
     }
@@ -662,7 +679,7 @@ UninstallTarget AppUninstaller::inspectEntry(const base::DesktopEntry &entry) co
     if (pathStartsWith(normPath, "/usr/local/share/applications")) {
         target.kind = UninstallKind::UserDesktop;
         target.userScope = isUserWritable(normPath);
-        target.userDataPaths = collectCandidateUserDataPaths(target, m_environment);
+        target.userDataPaths = collectCandidateUserDataPaths(target, environment);
         return target;
     }
 
@@ -747,8 +764,11 @@ void AppUninstaller::uninstall(const UninstallTarget &target, bool removeAllData
         return;
     }
 
-    auto makeFinish = [this, target, removeAllData](std::function<void(UninstallResult)> callback) {
-        return [this, target, removeAllData, callback = std::move(callback)](CommandOutput out) mutable {
+    std::weak_ptr<bool> alive = m_alive;
+    auto makeFinish = [this, alive, target, removeAllData](std::function<void(UninstallResult)> callback) {
+        return [this, alive, target, removeAllData, callback = std::move(callback)](CommandOutput out) mutable {
+            if (alive.expired())
+                return;
             if (out.exitCode != 0 || out.crashed) {
                 UninstallResult result;
                 result.cancelled = isPolkitCancelled(out);

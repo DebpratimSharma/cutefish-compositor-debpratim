@@ -116,7 +116,7 @@ public:
 
 private:
     DesktopEntryPtr resolveEntry(const std::string &idOrPath) const;
-    UninstallTarget inspectEntry(const base::DesktopEntry &entry) const;
+    static UninstallTarget inspectEntry(const base::DesktopEntry &entry, const Environment &environment);
     void runCommandAsync(const std::string &program, const std::vector<std::string> &args,
                          std::function<void(CommandOutput)> done);
     void trashOrRemoveUserPaths(const std::vector<std::string> &paths, bool deleteData,

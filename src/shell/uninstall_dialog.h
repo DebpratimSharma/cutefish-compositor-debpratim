@@ -8,6 +8,7 @@
 #include <functional>
 #include <memory>
 #include <string>
+#include <vector>
 
 #include "shell/common/app_uninstaller.h"
 
@@ -58,6 +59,8 @@ private:
 
     Shell *m_shell;
     std::unique_ptr<ShellWindow> m_window;
+    std::vector<std::unique_ptr<ShellWindow>> m_closing;
+    std::shared_ptr<bool> m_alive = std::make_shared<bool>(true);
     Content *m_content = nullptr;
     UninstallTarget m_target;
 };
