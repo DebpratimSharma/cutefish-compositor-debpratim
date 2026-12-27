@@ -235,6 +235,14 @@ CompositorShell::GpuSleepPolicy::GpuSleepPolicy(
 {
 }
 
+void CompositorShell::GpuSleepPolicy::onSessionStateChanged(session::SessionState state)
+{
+    // Closing the lid locks before logind announces sleep, and a clock given
+    // back only then is too late for suspend-to-idle on some machines.
+    if (m_backend)
+        m_backend->setSessionBlocked(session::isSessionBlocked(state));
+}
+
 void CompositorShell::GpuSleepPolicy::onSessionSleepingChanged(bool sleeping)
 {
     if (m_backend)
@@ -1236,6 +1244,8 @@ bool CompositorShell::initDrm()
         return false;
     if (!m_backend->initRenderer() || !m_backend->refreshDevices())
         return false;
+    // The policy was told the first state before the backend existed.
+    m_gpuSleepPolicy.onSessionStateChanged(m_sessionController.state());
 
     // linux-dmabuf can only be advertised once the renderer exists: what it
     // advertises is exactly what this EGL/GBM stack can import.

@@ -96,6 +96,7 @@ public:
 
     void expectAnimation();
     void setSleeping(bool sleeping);
+    void setSessionBlocked(bool blocked);
 
     base::Signal<> outputsInvalidated;
     void invalidateOutputsLater();
