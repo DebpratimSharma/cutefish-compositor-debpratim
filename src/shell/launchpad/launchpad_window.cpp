@@ -9,6 +9,7 @@
 
 #include "core/main_loop.h"
 #include "input/seat.h"
+#include "shell/common/app_uninstaller.h"
 #include "shell/dock/dock.h"
 #include "shell/launchpad/launchpad.h"
 #include "shell/launchpad/launchpad_view.h"
@@ -37,8 +38,13 @@ LaunchpadWindow::LaunchpadWindow(Shell *shell, std::unique_ptr<Launchpad> launch
 
     m_launchpad->showWindow = [this] { showWindow(); };
     m_launchpad->hideWindow = [this] { hideWindow(); };
+    m_launchpad->canUninstallApplication = [this](const std::string &id) { return m_shell->canUninstall(id); };
+    m_launchpad->uninstallApplication = [this](const std::string &id) { m_shell->requestUninstall(id); };
     LaunchpadModel &model = m_launchpad->applications();
     model.clearNewInstalled(m_launchpad->takeOpenedApplications());
+    m_subscriptions.push_back(m_shell->uninstallStarted.connect([this] { m_launchpad->hide(); }));
+    m_subscriptions.push_back(m_shell->applicationUninstalled.connect(
+            [this](const UninstallTarget &target) { m_launchpad->forgetUninstalled(target.desktopId); }));
     m_subscriptions.push_back(model.applicationLaunched.connect([this] {
         if (const Shell::Output *output = targetOutput()) {
             if (wm::WindowManager *manager = m_shell->windowManager())
@@ -60,6 +66,8 @@ LaunchpadWindow::~LaunchpadWindow()
     m_subscriptions.clear();
     m_launchpad->showWindow = nullptr;
     m_launchpad->hideWindow = nullptr;
+    m_launchpad->canUninstallApplication = nullptr;
+    m_launchpad->uninstallApplication = nullptr;
     m_window.reset();
     m_wallpaper.reset();
     m_launchpad.reset();
@@ -124,7 +132,7 @@ void LaunchpadWindow::hideWindow()
 
 bool LaunchpadWindow::keepsShownWhileInactive() const
 {
-    if (m_launchpad->isDragging() || m_view->isMenuOpen())
+    if (m_launchpad->isDragging() || m_view->isMenuOpen() || m_shell->isUninstallDialogOpen())
         return true;
     const auto &windows = m_shell->windowManager()->windows();
     return std::any_of(windows.begin(), windows.end(), [](const wm::Window *window) {

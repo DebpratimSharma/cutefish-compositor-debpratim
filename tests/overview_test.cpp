@@ -1374,3 +1374,80 @@ TEST_F(MultiOutputOverviewTest, AnOutputGoingOrComingLaysItOutAgain)
     EXPECT_EQ(kSecondary, overview->bars()[1].output);
     EXPECT_EQ(2u, overview->items().size());
 }
+
+TEST_F(OverviewTest, DockStaysShownAndClearOfWindowsInOverview)
+{
+    DockLayoutManager layout {&manager};
+    layout.setBehavior(DockAutoHideBehavior::WhenObstructed);
+
+    Window *panel = makeWindow(base::Rect(0, 0, 1000, 30));
+    panel->setRole(WindowRole::Panel);
+    panel->setFocusPolicy(FocusPolicy::NoFocus);
+    manager.setExclusiveZone(panel, ScreenEdge::Top, 30);
+
+    Window *dock = makeWindow(base::Rect(200, 740, 600, 60));
+    dock->setRole(WindowRole::Dock);
+    dock->setFocusPolicy(FocusPolicy::NoFocus);
+    manager.setExclusiveZone(dock, ScreenEdge::Bottom, 60, {}, true);
+
+    Window *normal = makeWindow(base::Rect(100, 80, 400, 500));
+    ASSERT_NE(nullptr, desks->newDesk(DesksCreationRemovalSource::Keyboard));
+
+    // Desk 2 has a maximized window that hides the dock outside Overview.
+    desks->activateDesk(desk(1), DesksSwitchSource::DeskSwitchShortcut);
+    Window *maximized = makeWindow(base::Rect(100, 100, 400, 300));
+    maximized->maximize();
+    layout.advance(double(now));
+    layout.advance(double(now + DockLayoutManager::kSlideDurationMs));
+    ASSERT_EQ(DockAutoHideState::Hidden, layout.autoHideState(dock));
+
+    // Entering Overview shows the dock immediately and ends windows before it with kMargin gap.
+    ASSERT_TRUE(overview->enter());
+    EXPECT_EQ(DockAutoHideState::Shown, layout.autoHideState(dock));
+    layout.advance(double(now));
+    settle();
+    layout.advance(double(now));
+    EXPECT_EQ(DockAutoHideState::Shown, layout.autoHideState(dock));
+    EXPECT_EQ(base::Point(), dock->presentationOffset());
+    EXPECT_FALSE(dock->isPresentationHidden());
+    ASSERT_EQ(1u, overview->items().size());
+    EXPECT_LE(placeOf(maximized).bottom(), dock->bounds().top() - OverviewController::kMargin);
+
+    // Switching desks and fullscreen windows keep the dock shown and clear of windows.
+    desks->activateDesk(desk(0), DesksSwitchSource::DeskSwitchShortcut);
+    EXPECT_EQ(DockAutoHideState::Shown, layout.autoHideState(dock));
+    EXPECT_LE(placeOf(normal).bottom(), dock->bounds().top() - OverviewController::kMargin);
+
+    desks->activateDesk(desk(1), DesksSwitchSource::DeskSwitchShortcut);
+    maximized->setFullscreen(true);
+    EXPECT_EQ(DockAutoHideState::Shown, layout.autoHideState(dock));
+    EXPECT_LE(placeOf(maximized).bottom(), dock->bounds().top() - OverviewController::kMargin);
+
+    // Exiting Overview back to a fullscreen/maximized window hides the dock again.
+    overview->exit(maximized);
+    EXPECT_EQ(DockAutoHideState::Hidden, layout.autoHideState(dock));
+    layout.advance(double(now));
+    settle();
+    layout.advance(double(now));
+    EXPECT_EQ(DockAutoHideState::Hidden, layout.autoHideState(dock));
+
+    // Even in Always-hide mode (no exclusive zone), Overview shows the dock without overlap.
+    layout.setBehavior(DockAutoHideBehavior::Always);
+    manager.setExclusiveZone(dock, ScreenEdge::Bottom, 0);
+    maximized->setFullscreen(false);
+    maximized->restore();
+    layout.advance(double(now));
+    layout.advance(double(now + DockLayoutManager::kSlideDurationMs));
+    ASSERT_EQ(DockAutoHideState::Hidden, layout.autoHideState(dock));
+
+    show();
+    layout.advance(double(now));
+    layout.advance(double(now + DockLayoutManager::kSlideDurationMs));
+    EXPECT_EQ(DockAutoHideState::Shown, layout.autoHideState(dock));
+    EXPECT_EQ(base::Point(), dock->presentationOffset());
+    EXPECT_LE(placeOf(maximized).bottom(), dock->bounds().top() - OverviewController::kMargin);
+
+    overview->exit();
+    settle();
+    EXPECT_EQ(DockAutoHideState::Hidden, layout.autoHideState(dock));
+}

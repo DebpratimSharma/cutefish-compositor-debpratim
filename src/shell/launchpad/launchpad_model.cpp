@@ -527,6 +527,25 @@ void LaunchpadModel::sendToDesktop(const std::string &key)
     });
 }
 
+void LaunchpadModel::forgetItem(const std::string &id)
+{
+    if (id.empty())
+        return;
+    bool modified = takeApplication(id).has_value();
+    const size_t beforeAbsent = m_absent.size();
+    std::erase_if(m_absent, [&id](const Absent &record) { return !record.item.isFolder() && record.item.id == id; });
+    std::set<std::string> awaited;
+    for (const Absent &record : m_absent) {
+        if (!record.folder.empty())
+            awaited.insert(record.folder);
+    }
+    std::erase_if(m_absent,
+                  [&awaited](const Absent &record) { return record.item.isFolder() && !awaited.count(record.item.id); });
+    modified = modified || (m_absent.size() != beforeAbsent);
+    if (modified)
+        changed();
+}
+
 bool LaunchpadModel::launchRow(int row)
 {
     if (row < 0 || row >= count())

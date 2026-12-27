@@ -332,6 +332,14 @@ ShellWindow *ShellDrag::target() const
     return m_offer ? m_offer->window : nullptr;
 }
 
+void ShellDrag::refresh(ShellWindow *window, const base::PointF &location)
+{
+    if (!m_offer || m_offer->window != window || !window || !window->window())
+        return;
+    apply(window->window()->dragMotion({location.x(), location.y()},
+                                       m_shell->input()->modifiers()));
+}
+
 void ShellDrag::windowDestroying(ShellWindow *window)
 {
     if (m_offer && m_offer->window == window)

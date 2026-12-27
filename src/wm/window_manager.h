@@ -341,6 +341,7 @@ public:
     base::Signal<> outputsChanged;
     base::Signal<Window *> windowMoved;
     base::Signal<> exclusiveZonesChanged;
+    base::Signal<> overviewVisibilityChanged;
     base::Signal<> popupGrabsChanged;
     // The reach into the window, then the slide duration in milliseconds.
     base::Signal<Window *, int, int> fullscreenRevealChanged;

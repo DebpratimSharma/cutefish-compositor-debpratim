@@ -929,6 +929,7 @@ add_library(cutefish-shell STATIC
     src/shell/shell_style.cpp src/shell/shell_style.h
     src/shell/shell_text_input.cpp src/shell/shell_text_input.h
     src/shell/shell_window.cpp src/shell/shell_window.h
+    src/shell/uninstall_dialog.cpp src/shell/uninstall_dialog.h
     src/shell/window_renderer.cpp src/shell/window_renderer.h)
 target_include_directories(cutefish-shell PUBLIC src)
 target_link_libraries(cutefish-shell PUBLIC cutefish-wm cutefish-input cutefish-display

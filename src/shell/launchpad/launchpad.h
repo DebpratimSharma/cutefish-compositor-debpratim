@@ -49,6 +49,12 @@ public:
     void sendToDock(const std::string &desktop);
     void removeFromDock(const std::string &desktop);
 
+    std::function<bool(const std::string &)> canUninstallApplication;
+    std::function<void(const std::string &)> uninstallApplication;
+    bool canUninstall(const std::string &desktop) const;
+    void requestUninstall(const std::string &desktop);
+    void forgetUninstalled(const std::string &desktop);
+
     std::vector<std::string> takeOpenedApplications();
 
     // A window-level drag can cost the launchpad its activation; while one

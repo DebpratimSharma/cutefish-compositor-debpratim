@@ -194,6 +194,7 @@ private:
     uint32_t dropAt(const ui::PointF &position);
     void resetDropTarget();
     void setDropHovered(DockIcon *icon);
+    bool canTrashDesktopDrop() const;
     // The hovered application icon, when its application opens the dropped files.
     DockIcon *fileDropApplication() const;
     bool inApplicationArea(const ui::PointF &position) const;

@@ -80,6 +80,7 @@ public:
     void ungroupFolder(const std::string &folder);
 
     void sendToDesktop(const std::string &key);
+    void forgetItem(const std::string &id);
 
     bool launch(const std::string &idOrPath);
     bool launchRow(int row);

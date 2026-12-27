@@ -10,20 +10,26 @@
 #include <chrono>
 #include <cmath>
 
+#include "base/application_registry.h"
 #include "base/dbus.h"
 #include "base/settings.h"
 #include "core/preferences.h"
 #include "decoration/decoration_theme.h"
 #include "display/display_manager.h"
+#include "input/seat.h"
 #include "shell/common/app_launcher.h"
+#include "shell/common/app_uninstaller.h"
 #include "shell/common/application_badges.h"
 #include "shell/common/applications.h"
 #include "shell/common/file_thread.h"
 #include "shell/common/task_manager.h"
+#include "shell/common/task_windows.h"
 #include "shell/common/wm_task_windows.h"
 #include "shell/shell_host.h"
 #include "shell/shell_input.h"
 #include "shell/shell_style.h"
+#include "shell/shell_window.h"
+#include "shell/uninstall_dialog.h"
 #include "shell/window_renderer.h"
 #include "toolkit/toolkit_host.h"
 #include "ui/application.h"
@@ -141,10 +147,13 @@ Shell::Shell(const ShellEnvironment &environment)
 
 Shell::~Shell()
 {
+    *m_alive = false;
     // Components first, while the windows they own can still reach the input
     // client and the renderer.
     while (!m_components.empty())
         m_components.pop_back();
+    m_uninstallDialog.reset();
+    m_uninstaller.reset();
     m_outputsChanged.reset();
     m_languageChanged.reset();
     m_badges.reset();
@@ -239,6 +248,69 @@ void Shell::setApplications(std::unique_ptr<Applications> applications)
 void Shell::setTaskWindows(std::unique_ptr<TaskWindows> windows)
 {
     m_taskWindows = std::move(windows);
+}
+
+AppUninstaller &Shell::uninstaller()
+{
+    if (!m_uninstaller)
+        m_uninstaller = std::make_unique<AppUninstaller>(applications(), bus());
+    return *m_uninstaller;
+}
+
+void Shell::setUninstaller(std::unique_ptr<AppUninstaller> uninstaller)
+{
+    m_uninstaller = std::move(uninstaller);
+}
+
+bool Shell::canUninstall(const std::string &idOrPath)
+{
+    return uninstaller().canUninstall(idOrPath);
+}
+
+bool Shell::isUninstallDialogOpen() const
+{
+    return m_uninstallDialog && m_uninstallDialog->isOpen();
+}
+
+void Shell::requestUninstall(const std::string &idOrPath)
+{
+    if (idOrPath.empty())
+        return;
+    std::weak_ptr<bool> alive = m_alive;
+    uninstaller().inspect(idOrPath, [this, alive](UninstallTarget target) {
+        if (alive.expired() || target.desktopId.empty())
+            return;
+        if (!m_uninstallDialog) {
+            m_uninstallDialog = std::make_unique<UninstallDialog>(this);
+            m_uninstallDialog->onAccepted = [this, alive](const UninstallTarget &acceptedTarget, bool removeAllData) {
+                if (alive.expired())
+                    return;
+                uninstallStarted();
+                const std::vector<uint64_t> windows = tasks().windows(acceptedTarget.desktopId);
+                for (uint64_t windowId : windows)
+                    taskWindows().quitApplication(windowId);
+                if (windows.empty())
+                    launcher().quitApplication(acceptedTarget.desktopId);
+
+                uninstaller().uninstall(acceptedTarget, removeAllData,
+                                        [this, alive, acceptedTarget](UninstallResult result) {
+                                            if (alive.expired())
+                                                return;
+                                            uninstaller().notifyResult(acceptedTarget, result);
+                                            if (!result.success)
+                                                return;
+                                            applicationUninstalled(acceptedTarget);
+                                            if (dynamic_cast<RegistryApplications *>(&applications()))
+                                                base::ApplicationRegistry::instance().scheduleScan();
+                                        });
+            };
+        }
+        m_uninstallDialog->open(target);
+        if (ShellWindow *window = m_uninstallDialog->window(); window && outputs().size() > 1 && seat()) {
+            if (const Output *out = outputAt(seat()->pointerLocation().toPoint()))
+                window->setOutput(out->name);
+        }
+    });
 }
 
 base::Rect Shell::workArea(const Output &output) const

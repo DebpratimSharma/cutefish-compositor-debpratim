@@ -1,6 +1,8 @@
 add_library(cutefish-shell-common STATIC
     app_launcher.cpp
     app_launcher.h
+    app_uninstaller.cpp
+    app_uninstaller.h
     application_badges.cpp
     application_badges.h
     applications.cpp

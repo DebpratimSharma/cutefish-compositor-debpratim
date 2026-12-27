@@ -7,6 +7,7 @@ function(cutefish_add_shell_test name)
 endfunction()
 
 cutefish_add_shell_test(shell_common_test cutefish-shell-common cutefish-toolkit-host)
+cutefish_add_shell_test(app_uninstaller_test cutefish-shell cutefish-shell-common)
 cutefish_add_shell_test(notification_service_test cutefish-shell-notification)
 cutefish_add_shell_test(menubar_test cutefish-shell-menubar)
 cutefish_add_shell_test(dock_test cutefish-shell-dock)

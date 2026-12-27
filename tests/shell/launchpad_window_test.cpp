@@ -4,12 +4,14 @@
 
 #include <chrono>
 #include <cmath>
+#include <filesystem>
 #include <functional>
 
 #include <linux/input-event-codes.h>
 
 #include <gtest/gtest.h>
 
+#include "base/file.h"
 #include "base/settings.h"
 #include "compositor/compositor.h"
 #include "compositor/surface.h"
@@ -22,6 +24,7 @@
 #include "scene/scene.h"
 #include "shell/common/file_thread.h"
 #include "shell/common/app_launcher.h"
+#include "shell/common/app_uninstaller.h"
 #include "shell/common/count_badge.h"
 #include "shell/common/task_manager.h"
 #include "shell/launchpad/launchpad.h"
@@ -36,6 +39,7 @@
 #include "shell/launchpad/launchpad_window.h"
 #include "shell/shell.h"
 #include "shell/shell_window.h"
+#include "shell/uninstall_dialog.h"
 #include "shell_test_util.h"
 #include "temporary_directory.h"
 #include "ui/bitmap.h"
@@ -1046,4 +1050,77 @@ TEST_F(LaunchpadWindowTest, AReorderInAFolderSlidesTheDisplacedCellsAsTheGridDoe
     EXPECT_FALSE(anyMoving());
     settle();
     EXPECT_EQ((std::vector<std::string>{"app01", "app03", "app02", "app00"}), order());
+}
+
+TEST_F(LaunchpadWindowTest, RightClickMenuOffersUninstallOnlyForUninstallableApps)
+{
+    shell::AppUninstaller::Environment env;
+    env.homeDir = directory.filePath("home");
+    env.configDir = directory.filePath("home/.config");
+    env.dataDir = directory.filePath("home/.local/share");
+    env.cacheDir = directory.filePath("home/.cache");
+    env.userApplicationsDir = directory.filePath("home/.local/share/applications");
+    std::filesystem::create_directories(env.userApplicationsDir);
+    std::vector<std::string> removed;
+    env.runAsync = [&](const std::string &, const std::vector<std::string> &args,
+                       std::function<void(shell::AppUninstaller::CommandOutput)> done) {
+        if (!args.empty())
+            removed.push_back(args.back());
+        done({0, false, {}, {}});
+    };
+    shell->setUninstaller(std::make_unique<shell::AppUninstaller>(*applications, nullptr, env));
+
+    const std::string customPath = env.userApplicationsDir + "/custom-app.desktop";
+    base::file::writeAtomically(customPath, "[Desktop Entry]\nType=Application\nName=Custom App\nExec=custom-app\n");
+    applications->addSimple("custom-app", "Custom App", "application-x-executable");
+    // Give custom-app its user desktop path so AppUninstaller classifies it as UserDesktop.
+    {
+        base::DesktopEntry custom;
+        custom.id = "custom-app";
+        custom.path = customPath;
+        custom.name = "Custom App";
+        custom.exec = "custom-app";
+        custom.icon = "application-x-executable";
+        applications->addEntry(custom);
+    }
+    applications->addSimple("cutefish-settings", "Settings", "preferences-system");
+    applications->scan();
+
+    directory.write("shell.conf",
+                    "[Launchpad]\norder=folder:1, custom-app, cutefish-settings\n"
+                    "Folder1/name=Tools\nFolder1/apps=app00, app01\n");
+    open(32);
+    launchpad().show();
+    frame();
+
+    // Folder cell: no Uninstall option, menu closes cleanly.
+    const ui::PointF folderPoint = iconCentre(0);
+    click(folderPoint.x, folderPoint.y, BTN_RIGHT);
+    frame();
+    ASSERT_TRUE(view()->isMenuOpen());
+    const double folderHeight = view()->menu()->window()->size().height;
+    view()->menu()->close();
+    EXPECT_GT(folderHeight, 0.0);
+
+    // Uninstallable app shows Uninstall… at the bottom; choosing it opens UninstallDialog while keeping Launchpad visible.
+    const ui::PointF appPoint = iconCentre(1);
+    click(appPoint.x, appPoint.y, BTN_RIGHT);
+    frame();
+    ASSERT_TRUE(view()->isMenuOpen());
+    const double customHeight = view()->menu()->window()->size().height;
+    key(KEY_UP);
+    key(KEY_ENTER);
+    ASSERT_TRUE(test::runUntil([this] { return shell->isUninstallDialogOpen(); }));
+    EXPECT_TRUE(launchpad().isShown());
+    shell->uninstallDialog()->close();
+    test::runFor(std::chrono::milliseconds(10));
+
+    // Protected Cutefish app omits Uninstall…, so its menu is shorter.
+    const ui::PointF protectedPoint = iconCentre(2);
+    click(protectedPoint.x, protectedPoint.y, BTN_RIGHT);
+    frame();
+    ASSERT_TRUE(view()->isMenuOpen());
+    const double protectedHeight = view()->menu()->window()->size().height;
+    view()->menu()->close();
+    EXPECT_GT(customHeight, protectedHeight + 10.0);
 }

@@ -4,11 +4,13 @@
 
 #include <chrono>
 #include <cmath>
+#include <filesystem>
 
 #include <linux/input-event-codes.h>
 
 #include <gtest/gtest.h>
 
+#include "base/file.h"
 #include "compositor/compositor.h"
 #include "compositor/output_scale.h"
 #include "compositor/surface.h"
@@ -24,6 +26,7 @@
 #include "scene/surface_node.h"
 #include "render/renderer.h"
 #include "shell/common/app_launcher.h"
+#include "shell/common/app_uninstaller.h"
 #include "shell/common/count_badge.h"
 #include "shell/common/task_manager.h"
 #include "shell/dock/dock.h"
@@ -38,6 +41,7 @@
 #include "shell/shell_data.h"
 #include "shell/shell_host.h"
 #include "shell/shell_window.h"
+#include "shell/uninstall_dialog.h"
 #include "shell_test_util.h"
 #include "temporary_directory.h"
 #include "ui/drag.h"
@@ -2071,4 +2075,71 @@ TEST_F(ShellComponentsTest, LaunchpadIconCanBeRemovedAndReAddedLive)
         frame();
         return dock->applicationIcon(shell::DockModel::kLaunchpadId) != nullptr;
     }));
+}
+
+TEST_F(ShellComponentsTest, LaunchpadAppDroppedOnTrashPromptsUninstallWhileProtectedAndDockIconsDoNot)
+{
+    shell::AppUninstaller::Environment env;
+    env.homeDir = directory.filePath("home");
+    env.configDir = directory.filePath("home/.config");
+    env.dataDir = directory.filePath("home/.local/share");
+    env.cacheDir = directory.filePath("home/.cache");
+    env.userApplicationsDir = directory.filePath("home/.local/share/applications");
+    std::filesystem::create_directories(env.userApplicationsDir);
+    shell->setUninstaller(std::make_unique<shell::AppUninstaller>(*applications, nullptr, env));
+
+    const std::string editorPath = env.userApplicationsDir + "/editor.desktop";
+    base::file::writeAtomically(editorPath, "[Desktop Entry]\nType=Application\nName=Editor\nExec=editor\n");
+    {
+        base::DesktopEntry editor;
+        editor.id = "editor";
+        editor.path = editorPath;
+        editor.name = "Editor";
+        editor.exec = "editor";
+        editor.icon = "accessories-text-editor";
+        applications->addEntry(editor);
+    }
+    applications->addSimple("cutefish-settings", "Settings", "preferences-system");
+    applications->scan();
+
+    auto *dock = openDock("[Dock]\nPinned=files, editor\n");
+    shell::DockIcon *trash = dock->trashIcon();
+    const base::PointF trashCentre = centreOf(dock, trash);
+
+    // Protected Cutefish app from Launchpad is rejected by Trash.
+    DragSourceView *protectedView = nullptr;
+    auto protectedSource = sourceWindow(shell::DockWindow::kDesktopMime, "cutefish-settings", &protectedView);
+    beginDrag(1, {50, 10}, {trashCentre.x(), trashCentre.y() - 300});
+    move(10, trashCentre.x(), trashCentre.y());
+    EXPECT_FALSE(trash->isDropHover());
+    EXPECT_FALSE(seat.drag()->targetAcceptsDrop());
+    release(11);
+    EXPECT_FALSE(shell->isUninstallDialogOpen());
+
+    // Dock icon dragged onto Trash only unpins / returns without triggering Uninstall.
+    const base::PointF editorDock = centreOf(dock, dock->applicationIcon("editor"));
+    beginDrag(15, editorDock, {editorDock.x(), editorDock.y() - 200});
+    move(16, trashCentre.x(), trashCentre.y());
+    EXPECT_FALSE(trash->isDropHover());
+    release(17);
+    ASSERT_TRUE(test::runUntil([&] {
+        frame();
+        return !dock->isDraggingIcon();
+    }));
+    EXPECT_FALSE(shell->isUninstallDialogOpen());
+
+    // Regular Launchpad app dropped onto Trash highlights Trash and opens UninstallDialog.
+    DragSourceView *editorView = nullptr;
+    auto launchpad = sourceWindow(shell::DockWindow::kDesktopMime, "editor", &editorView);
+    beginDrag(20, {50, 10}, {trashCentre.x(), trashCentre.y() - 300});
+    move(21, trashCentre.x(), trashCentre.y());
+    ASSERT_TRUE(test::runUntil([&] { return trash->isDropHover(); }));
+    EXPECT_TRUE(seat.drag()->targetAcceptsDrop());
+    release(22);
+    ASSERT_TRUE(test::runUntil([&] { return !editorView->finished.empty(); }));
+    EXPECT_EQ(ui::MoveAction, editorView->finished.back());
+    ASSERT_TRUE(test::runUntil([&] { return shell->isUninstallDialogOpen(); }));
+    EXPECT_EQ("editor", shell->uninstallDialog()->target().desktopId);
+    shell->uninstallDialog()->close();
+    test::runFor(std::chrono::milliseconds(10));
 }

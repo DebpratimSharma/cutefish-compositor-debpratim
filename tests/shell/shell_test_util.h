@@ -26,8 +26,13 @@ public:
         auto entry = base::DesktopEntry::parse(id, "/usr/share/applications/" + id + ".desktop", contents, "C");
         if (!entry)
             return;
-        std::erase_if(m_entries, [&id](const shell::DesktopEntryPtr &e) { return e->id == id; });
-        m_entries.push_back(std::make_shared<const base::DesktopEntry>(*entry));
+        addEntry(*entry);
+    }
+
+    void addEntry(base::DesktopEntry entry)
+    {
+        std::erase_if(m_entries, [&entry](const shell::DesktopEntryPtr &e) { return e->id == entry.id; });
+        m_entries.push_back(std::make_shared<const base::DesktopEntry>(std::move(entry)));
         rebuild();
     }
 

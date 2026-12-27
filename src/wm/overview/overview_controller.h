@@ -153,6 +153,7 @@ private:
 
     void takePointer();
     void releasePointer();
+    void setState(State state);
 
     void landDeskSwitch();
     // exit() without landing a desk switch first.

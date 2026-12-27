@@ -983,6 +983,10 @@ void LaunchpadView::openMenu(LaunchpadCell *cell, ui::PointF windowPosition)
         const bool pinned = m_launchpad.isPinnedInDock(id);
         menu->setItemVisible(sendToDock, !pinned);
         menu->setItemVisible(removeFromDock, pinned);
+        if (launchpad.canUninstall(id)) {
+            menu->addSeparator();
+            menu->addItem(tr("Uninstall…"), [&launchpad, id] { launchpad.requestUninstall(id); });
+        }
     }
     std::weak_ptr<bool> alive = m_alive;
     menu->onClosed = [this, alive, id] {

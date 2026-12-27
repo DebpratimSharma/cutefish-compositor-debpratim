@@ -58,6 +58,43 @@ bool containsWithEdges(const base::RectF &rect, const base::PointF &point)
             && point.y() <= rect.bottom();
 }
 
+base::Rect subtractDockBounds(const base::Rect &work, const Window *dock,
+                              const base::Rect &output)
+{
+    base::Rect bounds = dock->bounds();
+    if (bounds.isEmpty())
+        return work;
+    const bool horizontal = bounds.width() >= bounds.height();
+    const int reach = dock->edgeReach();
+    base::Rect adjusted = work;
+    if (horizontal) {
+        const bool top = bounds.top() - output.top() < output.bottom() - bounds.bottom();
+        if (reach > 0) {
+            if (top)
+                bounds.setBottom(std::min(bounds.bottom(), bounds.top() + reach));
+            else
+                bounds.setTop(std::max(bounds.top(), bounds.bottom() - reach));
+        }
+        if (top)
+            adjusted.setTop(std::max(adjusted.top(), bounds.bottom()));
+        else
+            adjusted.setBottom(std::min(adjusted.bottom(), bounds.top()));
+    } else {
+        const bool left = bounds.left() - output.left() < output.right() - bounds.right();
+        if (reach > 0) {
+            if (left)
+                bounds.setRight(std::min(bounds.right(), bounds.left() + reach));
+            else
+                bounds.setLeft(std::max(bounds.left(), bounds.right() - reach));
+        }
+        if (left)
+            adjusted.setLeft(std::max(adjusted.left(), bounds.right()));
+        else
+            adjusted.setRight(std::min(adjusted.right(), bounds.left()));
+    }
+    return adjusted.width() > 0 && adjusted.height() > 0 ? adjusted : work;
+}
+
 } // namespace
 
 OverviewController::OverviewController(WindowManager *manager)
@@ -323,7 +360,13 @@ void OverviewController::rebuild(bool animate, bool keepPlaces)
             onOutput.push_back(window);
             rects.push_back(window->bounds());
         }
-        const base::Rect work = output.workArea.isEmpty() ? output.bounds : output.workArea;
+        base::Rect work = output.workArea.isEmpty() ? output.bounds : output.workArea;
+        for (const Window *window : windows) {
+            if (window->role() != WindowRole::Dock || window->isPopup() || !window->isVisible()
+                || m_manager->outputBoundsFor(window) != output.bounds)
+                continue;
+            work = subtractDockBounds(work, window, output.bounds);
+        }
         const int top = index < m_bars.size() ? int(std::ceil(m_bars[index].bounds.bottom()))
                                               : work.top();
         const base::Rect area = base::Rect::fromEdges(work.left() + kMargin, top + kMargin / 2,
@@ -494,13 +537,23 @@ void OverviewController::releasePointer()
     m_pointerTaken = false;
 }
 
+void OverviewController::setState(State state)
+{
+    if (m_state == state)
+        return;
+    const bool wasShowing = capturesInput();
+    m_state = state;
+    if (capturesInput() != wasShowing)
+        m_manager->overviewVisibilityChanged();
+}
+
 void OverviewController::completeTransition()
 {
     if (!m_node || m_node->isTracking())
         return;
     if (m_state == State::Entering) {
         m_node->jumpTo(1);
-        m_state = State::Shown;
+        setState(State::Shown);
         setHover(hitTest(m_pointer));
     } else if (m_state == State::Exiting) {
         finish();
@@ -574,7 +627,7 @@ void OverviewController::begin()
 
 void OverviewController::finish()
 {
-    m_state = State::Hidden;
+    setState(State::Hidden);
     m_items.clear();
     m_bars.clear();
     m_barDesks.clear();
@@ -609,7 +662,7 @@ void OverviewController::onNodeFinished(double target)
     if (!m_node || !m_node->isSettled() || m_node->target() != target)
         return;
     if (target >= 1 && m_state == State::Entering) {
-        m_state = State::Shown;
+        setState(State::Shown);
         setHover(hitTest(m_pointer));
     } else if (target <= 0 && m_state == State::Exiting) {
         finish();
@@ -638,7 +691,7 @@ bool OverviewController::enter()
     if (m_state == State::Hidden)
         begin();
     takePointer();
-    m_state = State::Entering;
+    setState(State::Entering);
     m_node->animateTo(1);
     return true;
 }
@@ -659,7 +712,7 @@ void OverviewController::leave(Window *window)
     m_hovered = m_selected = -1;
     m_barHover = {};
     updateChrome();
-    m_state = State::Exiting;
+    setState(State::Exiting);
     m_node->animateTo(0);
     releasePointer();
 }
@@ -690,7 +743,7 @@ bool OverviewController::startSwipe(bool upward)
     m_hovered = m_selected = -1;
     updateChrome();
     takePointer();
-    m_state = State::Entering;
+    setState(State::Entering);
     m_node->startTracking();
     return true;
 }
@@ -708,10 +761,10 @@ void OverviewController::endSwipe(double timeMs)
     const double target = m_node->endTracking(timeMs);
     Window *window = std::exchange(m_swipeTarget, nullptr);
     if (target >= 1) {
-        m_state = State::Entering;
+        setState(State::Entering);
         m_node->setRaised(-1);
     } else {
-        m_state = State::Exiting;
+        setState(State::Exiting);
         activateForExit(window);
         releasePointer();
     }

@@ -44,6 +44,8 @@ public:
 
     // The window under a drag, or null.
     ShellWindow *target() const;
+    // Re-evaluates the active offer at `location` after asynchronous read data arrives.
+    void refresh(ShellWindow *window, const base::PointF &location);
 
     void windowDestroying(ShellWindow *window);
 

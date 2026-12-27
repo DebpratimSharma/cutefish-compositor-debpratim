@@ -47,11 +47,14 @@ namespace cutefish::shell {
 class ApplicationBadges;
 class ApplicationLauncher;
 class Applications;
+class AppUninstaller;
 class ShellHost;
 class ShellInput;
 class TaskManager;
 class TaskWindows;
 class ShellWindow;
+class UninstallDialog;
+struct UninstallTarget;
 class WindowRenderer;
 
 // Destroyed before anything it uses.
@@ -146,10 +149,19 @@ public:
     TaskManager &tasks();
     ApplicationLauncher &launcher();
     ApplicationBadges &badges();
+    AppUninstaller &uninstaller();
+    UninstallDialog *uninstallDialog() const { return m_uninstallDialog.get(); }
+    bool canUninstall(const std::string &idOrPath);
+    bool isUninstallDialogOpen() const;
+    void requestUninstall(const std::string &idOrPath);
     void openSettings(const std::vector<std::string> &arguments = {});
     // Tests hand in their own before the first use.
     void setApplications(std::unique_ptr<Applications> applications);
     void setTaskWindows(std::unique_ptr<TaskWindows> windows);
+    void setUninstaller(std::unique_ptr<AppUninstaller> uninstaller);
+
+    base::Signal<> uninstallStarted;
+    base::Signal<const UninstallTarget &> applicationUninstalled;
 
     // Components are destroyed in reverse order of addition, before the shell.
     template <typename T>
@@ -183,9 +195,12 @@ private:
     std::unique_ptr<TaskManager> m_tasks;
     std::unique_ptr<ApplicationLauncher> m_launcher;
     std::unique_ptr<ApplicationBadges> m_badges;
+    std::unique_ptr<AppUninstaller> m_uninstaller;
+    std::unique_ptr<UninstallDialog> m_uninstallDialog;
     base::Subscription m_outputsChanged;
     base::Subscription m_languageChanged;
     base::Timer m_trimTimer;
+    std::shared_ptr<bool> m_alive = std::make_shared<bool>(true);
     // Last: the first to go.
     std::vector<std::unique_ptr<Component>> m_components;
 };

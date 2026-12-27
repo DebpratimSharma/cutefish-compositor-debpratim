@@ -22,6 +22,9 @@
 #include "shell/dock/dock_icon.h"
 #include "shell/dock/dock_presentation.h"
 #include "shell/dock/dock_tooltip.h"
+#include "shell/launchpad/launchpad_model.h"
+#include "shell/shell_drag.h"
+#include "shell/shell_host.h"
 #include "shell/shell_window.h"
 #include "ui/bubble_shape.h"
 #include "ui/drag.h"
@@ -599,6 +602,11 @@ void DockWindow::dropEnter(ui::DropOffer *offer, const ui::PointF &position)
                 enterApplicationArea();
                 updateDropSlot();
                 updateDropGap();
+            } else if (desktop && m_drop.hovered == m_trash) {
+                if (m_shell->host() && m_shell->host()->drag())
+                    m_shell->host()->drag()->refresh(m_window.get(), {m_drop.position.x, m_drop.position.y});
+                else
+                    dropMove(m_drop.position);
             }
         });
     };
@@ -666,8 +674,12 @@ uint32_t DockWindow::dropMove(const ui::PointF &position)
         return ui::MoveAction;
     if (opener)
         return ui::CopyAction;
-    if (m_drop.hovered == m_trash && m_drop.files && m_drop.offer)
-        return (m_drop.offer->sourceActions() & ui::MoveAction) ? ui::MoveAction : ui::CopyAction;
+    if (m_drop.hovered == m_trash) {
+        if (m_drop.files && m_drop.offer)
+            return (m_drop.offer->sourceActions() & ui::MoveAction) ? ui::MoveAction : ui::CopyAction;
+        if (canTrashDesktopDrop())
+            return ui::MoveAction;
+    }
     if (m_drop.window && m_drop.hovered && m_drop.hovered->kind() == DockIcon::Kind::Minimized)
         return ui::MoveAction;
     return ui::NoAction;
@@ -741,6 +753,20 @@ uint32_t DockWindow::dropAt(const ui::PointF &position)
             if (!paths.empty() && bus)
                 TrashMonitor::moveToTrash(paths, bus);
         });
+    } else if (m_drop.hovered == m_trash && m_drop.desktop && !m_drop.application && m_drop.offer) {
+        if (m_drop.desktopId) {
+            if (canTrashDesktopDrop()) {
+                m_shell->requestUninstall(*m_drop.desktopId);
+                action = ui::MoveAction;
+            }
+        } else {
+            m_drop.offer->read(kDesktopMime, [this, alive = m_alive](std::string data) {
+                const std::string id(base::strings::trimmed(data));
+                if (*alive && !id.empty() && !LaunchpadItem::isFolderId(id) && m_shell->canUninstall(id))
+                    m_shell->requestUninstall(id);
+            });
+            action = ui::MoveAction;
+        }
     } else if (m_drop.window && m_drop.hovered && m_drop.hovered->kind() == DockIcon::Kind::Minimized) {
         if (m_reorderTimer.isActive()) {
             m_reorderTimer.stop();
@@ -753,21 +779,54 @@ uint32_t DockWindow::dropAt(const ui::PointF &position)
     return action;
 }
 
+bool DockWindow::canTrashDesktopDrop() const
+{
+    if (!m_drop.desktop || m_drop.application || !m_drop.desktopId)
+        return false;
+    if (LaunchpadItem::isFolderId(*m_drop.desktopId))
+        return false;
+    return m_shell->canUninstall(*m_drop.desktopId);
+}
+
 void DockWindow::setDropHovered(DockIcon *icon)
 {
-    if (icon == m_drop.hovered)
+    if (icon == m_drop.hovered) {
+        if (icon == m_trash) {
+            const bool trashDesktop = canTrashDesktopDrop();
+            icon->setDropHover(m_drop.files || trashDesktop);
+            if (trashDesktop && m_tooltip) {
+                const ui::RectF slot = icon->geometry();
+                const ui::RectF rect = icon->magnifiedIconRect();
+                m_tooltip->show(tr("Uninstall"),
+                                base::PointF(slot.x + rect.x + rect.width / 2, slot.y + rect.y + rect.height / 2),
+                                farSide(icon), {});
+            }
+        }
         return;
-    if (m_drop.hovered)
+    }
+    if (m_drop.hovered) {
         m_drop.hovered->setDropHover(false);
+        if (m_drop.hovered == m_trash && m_tooltip && m_tooltip->isShown())
+            hideTooltip();
+    }
     m_raiseTimer.stop();
     m_reorderTimer.stop();
     m_drop.hovered = icon;
     if (!icon)
         return;
     switch (icon->kind()) {
-    case DockIcon::Kind::Trash:
-        icon->setDropHover(true);
+    case DockIcon::Kind::Trash: {
+        const bool trashDesktop = canTrashDesktopDrop();
+        icon->setDropHover(m_drop.files || trashDesktop);
+        if (trashDesktop && m_tooltip) {
+            const ui::RectF slot = icon->geometry();
+            const ui::RectF rect = icon->magnifiedIconRect();
+            m_tooltip->show(tr("Uninstall"),
+                            base::PointF(slot.x + rect.x + rect.width / 2, slot.y + rect.y + rect.height / 2),
+                            farSide(icon), {});
+        }
         break;
+    }
     case DockIcon::Kind::Application: {
         const DockModel &model = m_dock->applications();
         const int row = model.indexOf(icon->key());

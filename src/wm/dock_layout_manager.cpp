@@ -161,6 +161,9 @@ DockLayoutManager::DockLayoutManager(WindowManager *manager)
     m_managerSignals.push_back(m_manager->pointerMoved.connect([this](const base::PointF &location) {
         onPointerMoved(location);
     }));
+    m_managerSignals.push_back(m_manager->overviewVisibilityChanged.connect([this] {
+        update();
+    }));
     if (input::Seat *seat = m_manager->seat()) {
         m_pointer = seat->pointerLocation();
         m_managerSignals.push_back(seat->pointerConstraints()->activeChanged.connect([this] {
@@ -289,6 +292,12 @@ bool DockLayoutManager::isLaunchpadShowing(const base::Rect &output) const
     });
 }
 
+bool DockLayoutManager::isOverviewShowing() const
+{
+    const OverviewController *overview = m_manager->overview();
+    return overview && overview->capturesInput();
+}
+
 DockVisibilityState DockLayoutManager::computeVisibility(const Window *dock,
                                                          const base::Rect &output) const
 {
@@ -349,6 +358,9 @@ DockAutoHideState DockLayoutManager::computeAutoHideState(const Window *dock, co
 
     if (isAwayForSession())
         return DockAutoHideState::Hidden;
+
+    if (dock->role() == WindowRole::Dock && isOverviewShowing())
+        return DockAutoHideState::Shown;
 
     if (isLaunchpadShowing(output))
         return DockAutoHideState::Shown;
@@ -459,14 +471,20 @@ void DockLayoutManager::updateDock(Window *dock, Dock &entry)
                 || (!entry.autoHideTimer.isActive() && autoHide == DockAutoHideState::Hidden));
     if (!applying)
         updateReveal(dock, entry);
+    const bool overviewShown = dock->role() == WindowRole::Dock && isOverviewShowing();
     if (autoHide == entry.autoHide) {
-        if (autoHide == DockAutoHideState::Hidden || entry.pointerOver)
+        if (autoHide == DockAutoHideState::Hidden || entry.pointerOver || overviewShown)
             entry.autoHideTimer.stop();
         if (autoHide == DockAutoHideState::Hidden)
             slideTo(dock, entry, hiddenOffset(reachedBounds(dock, entry.edge), output, entry.edge));
         return;
     }
     if (entry.visibility == DockVisibilityState::Visible) {
+        entry.autoHideTimer.stop();
+        applyAutoHideState(dock, entry, autoHide);
+        return;
+    }
+    if (overviewShown && autoHide == DockAutoHideState::Shown) {
         entry.autoHideTimer.stop();
         applyAutoHideState(dock, entry, autoHide);
         return;

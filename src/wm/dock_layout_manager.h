@@ -123,6 +123,7 @@ private:
     bool isTopBar(const Window *dock, const Dock &entry, const base::Rect &output) const;
     void updateReveal(Window *dock, Dock &entry);
     bool isLaunchpadShowing(const base::Rect &output) const;
+    bool isOverviewShowing() const;
     void applyAutoHideState(Window *dock, Dock &entry, DockAutoHideState state);
     void slideTo(Window *dock, Dock &entry, const base::Point &offset);
     void present(Window *dock, const Dock &entry);

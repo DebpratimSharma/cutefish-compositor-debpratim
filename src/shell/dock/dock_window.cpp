@@ -15,6 +15,7 @@
 #include "input/drag.h"
 #include "input/seat.h"
 #include "render/renderer.h"
+#include "shell/common/app_uninstaller.h"
 #include "shell/common/application_badges.h"
 #include "shell/common/task_manager.h"
 #include "shell/common/task_windows.h"
@@ -325,6 +326,9 @@ DockWindow::DockWindow(Shell *shell, std::unique_ptr<Dock> ownedDock, Dock *borr
             }
         };
         m_dock->primaryGeometry = [this] { return m_announcedGeometry; };
+        m_subscriptions.push_back(m_shell->applicationUninstalled.connect([this](const UninstallTarget &target) {
+            m_dock->applications().removeItem(target.desktopId);
+        }));
     }
 
     const auto changed = [this] {

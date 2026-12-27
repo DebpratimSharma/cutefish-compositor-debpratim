@@ -7,6 +7,7 @@
 #include <algorithm>
 
 #include "base/logging.h"
+#include "shell/common/app_uninstaller.h"
 #include "shell/common/task_manager.h"
 #include "shell/dock/dock.h"
 
@@ -103,6 +104,26 @@ void Launchpad::removeFromDock(const std::string &desktop)
 {
     if (m_dock)
         m_dock->applications().removeItem(desktop);
+}
+
+bool Launchpad::canUninstall(const std::string &desktop) const
+{
+    if (canUninstallApplication)
+        return canUninstallApplication(desktop);
+    const DesktopEntryPtr entry = m_tasks.applicationSource().byId(desktop);
+    return entry && !AppUninstaller::isProtectedDesktopId(entry->id) && !entry->hidden && (!entry->noDisplay || entry->bundle);
+}
+
+void Launchpad::requestUninstall(const std::string &desktop)
+{
+    if (uninstallApplication)
+        uninstallApplication(desktop);
+}
+
+void Launchpad::forgetUninstalled(const std::string &desktop)
+{
+    m_applications.forgetItem(desktop);
+    removeFromDock(desktop);
 }
 
 void Launchpad::noteApplicationOpened(const std::string &application)
