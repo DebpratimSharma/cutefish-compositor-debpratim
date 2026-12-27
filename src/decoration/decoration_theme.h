@@ -128,6 +128,9 @@ public:
     // Frames re-raster their caption on the next paint, so this only notifies
     // observers.
     void setCaptionPointSize(double points);
+    void setFontFamily(const std::string &family, bool forceReload = false);
+    const std::string &fontFamily() const { return m_fontFamily; }
+    uint64_t fontGeneration() const { return m_fontGeneration; }
 
     void setContinuousCorners(bool continuous);
 
@@ -163,6 +166,8 @@ private:
 
     Metrics m_metrics;
     TextRenderer m_textRenderer;
+    std::string m_fontFamily;
+    uint64_t m_fontGeneration = 0;
     bool m_darkMode = false;
     int m_accentColor = 0;
     bool m_reduceTransparency = false;

@@ -58,6 +58,9 @@ ThemePreferences::ThemePreferences(Theme &theme)
         m_signals.push_back(m_appearance.onSignal(
                 "systemFontPointSizeChanged",
                 [this](const base::dbus::Message &) { reloadCaptionPointSize(); }));
+        m_signals.push_back(m_appearance.onSignal(
+                "systemFontChanged",
+                [this](const base::dbus::Message &) { reloadFontFamily(); }));
     }
     reload();
 }
@@ -71,6 +74,7 @@ void ThemePreferences::reload()
     setColoredWindowControls(m_settings.boolValue("Appearance/ColoredWindowControls", false));
     setAccentColor(int(m_settings.intValue("Appearance/AccentColor", 0)));
     setCaptionPointSize(m_settings.doubleValue("Appearance/FontSize", 9));
+    setFontFamily(m_settings.stringValue("Appearance/Font", ""));
     setLook(m_settings.stringValue("Appearance/Look", ""));
 }
 
@@ -98,6 +102,28 @@ void ThemePreferences::setCaptionPointSize(double points)
 {
     if (points > 0)
         m_theme.setCaptionPointSize(points);
+}
+
+void ThemePreferences::reloadFontFamily()
+{
+    m_fontFamilyRead = m_appearance.getPropertyAsync(
+            "systemFont", [this](const base::dbus::Reply &reply) {
+                base::dbus::PendingCall done = std::move(m_fontFamilyRead);
+                const std::optional<base::dbus::Variant> family = reply.value<base::dbus::Variant>();
+                if (!family) {
+                    reload();
+                    return;
+                }
+                if (const std::optional<std::string> value = family->get<std::string>())
+                    m_theme.setFontFamily(*value, value->empty());
+                else
+                    reload();
+            });
+}
+
+void ThemePreferences::setFontFamily(const std::string &family)
+{
+    m_theme.setFontFamily(family);
 }
 
 void ThemePreferences::setContinuousCorners(bool continuous)

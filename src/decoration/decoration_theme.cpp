@@ -99,6 +99,17 @@ void Theme::setCaptionPointSize(double points)
     notifyObservers();
 }
 
+void Theme::setFontFamily(const std::string &family, bool forceReload)
+{
+    if (family == m_fontFamily && !forceReload)
+        return;
+    m_fontFamily = family;
+    ++m_fontGeneration;
+    m_textRenderer.setFontFamily(family);
+    clearTextures();
+    notifyObservers();
+}
+
 void Theme::setContinuousCorners(bool continuous)
 {
     if (continuous == render::continuousCorners())

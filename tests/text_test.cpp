@@ -186,3 +186,18 @@ TEST_F(TitleText, DeviceRasterKeepsLogicalShapingAndElision)
         }
     }
 }
+
+TEST_F(TitleText, SetFontFamilySwitchesAndResets)
+{
+    const auto baseline = pixels("Title WWW iii");
+    renderer.setFontFamily("DejaVu Sans Mono");
+    EXPECT_EQ(renderer.fontFamily(), "DejaVu Sans Mono");
+    EXPECT_LE(std::abs(textSize("WWW", 14).width() - textSize("iii", 14).width()), 2);
+    EXPECT_NE(pixels("Title WWW iii"), baseline);
+    renderer.setFontFamily("SF Pro Text");
+    EXPECT_EQ(renderer.fontFamily(), "SF Pro Text");
+    EXPECT_GT(textSize("WWW", 14).width(), textSize("iii", 14).width());
+    renderer.setFontFamily({});
+    EXPECT_TRUE(renderer.fontFamily().empty());
+    EXPECT_EQ(pixels("Title WWW iii"), baseline);
+}

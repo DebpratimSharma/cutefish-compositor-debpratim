@@ -595,6 +595,10 @@ void CompositorShell::initAccelerators()
 void CompositorShell::onThemeChanged()
 {
     m_windowManager.setVisualStyle(m_decorationTheme.visualStyle());
+    if (m_overviewNode)
+        m_overviewNode->clearChromeCache();
+    if (m_overviewBarNode)
+        m_overviewBarNode->clearChromeCache();
     // Shadows and silhouettes are shaped at paint time, so the whole scene repaints.
     m_scene.root()->notifyChanged();
 }

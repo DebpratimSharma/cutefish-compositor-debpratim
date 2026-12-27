@@ -33,6 +33,8 @@ public:
     void setCaptionPointSize(double points);
     // The font size signal carries no value, so it is read back from the service.
     void reloadCaptionPointSize();
+    void setFontFamily(const std::string &family);
+    void reloadFontFamily();
 
 private:
     Theme &m_theme;
@@ -41,6 +43,7 @@ private:
     base::dbus::Proxy m_appearance;
     std::vector<base::dbus::Match> m_signals;
     base::dbus::PendingCall m_captionPointSizeRead;
+    base::dbus::PendingCall m_fontFamilyRead;
 };
 
 } // namespace cutefish::decoration

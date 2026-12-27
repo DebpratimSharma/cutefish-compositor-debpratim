@@ -99,6 +99,19 @@ public:
             FT_Done_FreeType(m_library);
     }
 
+    void setFontFamily(std::string family)
+    {
+        m_family = std::move(family);
+        m_fonts.clear();
+        if (m_candidates) {
+            FcFontSetDestroy(m_candidates);
+            m_candidates = nullptr;
+        }
+        m_config.reset();
+    }
+
+    const std::string& fontFamily() const { return m_family; }
+
     bool setSize(int size)
     {
         if (!m_library || size <= 0 || size > 128)
@@ -118,7 +131,8 @@ public:
         FcPattern* pattern = FcPatternCreate();
         if (!pattern)
             return false;
-        FcPatternAddString(pattern, FC_FAMILY, reinterpret_cast<const FcChar8*>("sans-serif"));
+        const char* family = m_family.empty() ? "sans-serif" : m_family.c_str();
+        FcPatternAddString(pattern, FC_FAMILY, reinterpret_cast<const FcChar8*>(family));
         FcPatternAddDouble(pattern, FC_PIXEL_SIZE, size);
         FcPatternAddBool(pattern, FC_SCALABLE, FcTrue);
         FcConfigSubstitute(m_config.get(), pattern, FcMatchPattern);
@@ -219,6 +233,7 @@ private:
     std::unique_ptr<FcConfig, decltype(&FcConfigDestroy)> m_config {nullptr, FcConfigDestroy};
     FcFontSet* m_candidates = nullptr;
     std::vector<std::unique_ptr<Font>> m_fonts;
+    std::string m_family;
     int m_size = 0;
 };
 
@@ -372,6 +387,16 @@ TextRenderer::TextRenderer()
 }
 
 TextRenderer::~TextRenderer() = default;
+
+void TextRenderer::setFontFamily(std::string family)
+{
+    m_impl->fonts.setFontFamily(std::move(family));
+}
+
+const std::string& TextRenderer::fontFamily() const
+{
+    return m_impl->fonts.fontFamily();
+}
 
 base::Size TextRenderer::textSize(std::string_view text, int pixelSize)
 {

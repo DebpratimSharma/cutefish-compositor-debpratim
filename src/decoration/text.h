@@ -29,6 +29,9 @@ public:
     TextRenderer(const TextRenderer&) = delete;
     TextRenderer& operator=(const TextRenderer&) = delete;
 
+    void setFontFamily(std::string family);
+    const std::string& fontFamily() const;
+
     base::Size textSize(std::string_view text, int pixelSize);
     // `rasterDensity` may be fractional: the text is rasterized at the size it
     // is shown at, not at a whole multiple scaled down.

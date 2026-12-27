@@ -121,7 +121,7 @@ void DecorationNode::paintCaption(render::Renderer& renderer, const base::Rect& 
     const render::Color color = m_theme->captionColor(m_decoration->isActive());
     const double scale = renderer.rasterScale();
     const std::string key = title + '\n' + colorKey(color)
-        + std::format("\n{}:{}", metrics.textPixelSize, area.width());
+        + std::format("\n{}:{}:{}", metrics.textPixelSize, area.width(), m_theme->fontGeneration());
     auto caption = std::find_if(m_captions.begin(), m_captions.end(), [&](const Caption& entry) {
         return entry.scale == scale;
     });

@@ -102,6 +102,7 @@ public:
     explicit OverviewNode(std::function<int64_t()> clock = {});
 
     void setTextPainter(OverviewTextPainter painter) { m_textPainter = std::move(painter); }
+    void clearChromeCache() { m_chromeCache.clear(); }
     void setWindowFrame(OverviewWindowFrame frame) { m_frame = std::move(frame); }
 
     void setBackdrop(std::vector<const Node *> nodes);
@@ -251,6 +252,7 @@ public:
     explicit OverviewDeskBarNode(const OverviewNode *overview);
 
     void setTextPainter(OverviewTextPainter painter) { m_textPainter = std::move(painter); }
+    void clearChromeCache() { m_chromeCache.clear(); }
     void setBars(std::vector<Bar> bars);
     void setContent(std::vector<const Node *> backdrop, std::vector<DeskContent> desks);
     void invalidatePreviews();

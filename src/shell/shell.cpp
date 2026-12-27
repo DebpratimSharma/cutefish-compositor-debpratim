@@ -52,14 +52,24 @@ public:
         const base::Settings settings(m_settingsPath);
         m_iconTheme = settings.stringValue("Appearance/IconTheme", "Cutefish");
         m_fontFamily = settings.stringValue("Appearance/Font", "");
+        m_fixedFontFamily = settings.stringValue("Appearance/FixedFont", "");
         m_fontPointSize = settings.doubleValue("Appearance/FontSize", 9);
         if (bus) {
             m_appearance = base::dbus::Proxy(bus, "org.cutefish.Services",
                                              "/org/cutefish/Services/Appearance",
                                              "org.cutefish.Services.Appearance");
-            // The service writes services.conf before it signals.
+            // The service may flush services.conf lazily, so read back over D-Bus too.
             m_iconThemeChanged = m_appearance.onSignal(
-                    "iconThemeChanged", [this](const base::dbus::Message &) { reloadIconTheme(); });
+                    "iconThemeChanged", [this](const base::dbus::Message &) { refreshFromService(); });
+            m_fontChanged = m_appearance.onSignal(
+                    "systemFontChanged", [this](const base::dbus::Message &) { refreshFromService(true); });
+            m_fontPointSizeChanged = m_appearance.onSignal(
+                    "systemFontPointSizeChanged", [this](const base::dbus::Message &) { refreshFromService(); });
+            m_propertiesChanged = m_appearance.onPropertiesChanged(
+                    [this](const base::dbus::VariantMap &changed, const std::vector<std::string> &) {
+                        applyProperties(changed);
+                    });
+            refreshFromService();
         }
         if (m_theme)
             m_theme->addObserver(this);
@@ -73,17 +83,94 @@ public:
         setShellStyle({});
     }
 
-    void onThemeChanged() override { apply(); }
+    void onThemeChanged() override
+    {
+        if (!m_appearance.isValid())
+            reloadFromSettings();
+        else if (m_theme && !m_theme->fontFamily().empty())
+            m_fontFamily = m_theme->fontFamily();
+        apply();
+    }
 
 private:
-    void reloadIconTheme()
+    void reloadFromSettings(bool forceFontReload = false)
     {
         const base::Settings settings(m_settingsPath);
         std::string iconTheme = settings.stringValue("Appearance/IconTheme", "Cutefish");
-        if (iconTheme == m_iconTheme)
+        std::string fontFamily = settings.stringValue("Appearance/Font", "");
+        std::string fixedFontFamily = settings.stringValue("Appearance/FixedFont", "");
+        const double fontPointSize = settings.doubleValue("Appearance/FontSize", 9);
+        const bool emptyReload = forceFontReload && fontFamily.empty() && m_fontFamily.empty();
+        if (iconTheme == m_iconTheme && fontFamily == m_fontFamily
+            && fixedFontFamily == m_fixedFontFamily && fontPointSize == m_fontPointSize
+            && !emptyReload) {
             return;
+        }
         m_iconTheme = std::move(iconTheme);
+        m_fontFamily = std::move(fontFamily);
+        m_fixedFontFamily = std::move(fixedFontFamily);
+        m_fontPointSize = fontPointSize > 0 ? fontPointSize : 9;
         apply();
+    }
+
+    void refreshFromService(bool forceFontReload = false)
+    {
+        if (!m_appearance.isValid()) {
+            reloadFromSettings(forceFontReload);
+            return;
+        }
+        m_appearanceRead = m_appearance.getAllAsync([this, forceFontReload](const base::dbus::Reply &reply) {
+            base::dbus::PendingCall done = std::move(m_appearanceRead);
+            const auto properties = reply.value<base::dbus::VariantMap>();
+            if (!properties) {
+                reloadFromSettings(forceFontReload);
+                return;
+            }
+            applyProperties(*properties, forceFontReload);
+        });
+    }
+
+    void applyProperties(const base::dbus::VariantMap &properties, bool forceFontReload = false)
+    {
+        bool changed = false;
+        bool emptyReload = false;
+        if (const auto it = properties.find("iconTheme"); it != properties.end()) {
+            if (const auto value = it->second.get<std::string>();
+                value && !value->empty() && *value != m_iconTheme) {
+                m_iconTheme = *value;
+                changed = true;
+            }
+        }
+        if (const auto it = properties.find("systemFont"); it != properties.end()) {
+            if (const auto value = it->second.get<std::string>(); value) {
+                if (*value != m_fontFamily) {
+                    m_fontFamily = *value;
+                    changed = true;
+                } else if (forceFontReload && value->empty()) {
+                    emptyReload = true;
+                }
+            }
+        }
+        if (const auto it = properties.find("systemFixedFont"); it != properties.end()) {
+            if (const auto value = it->second.get<std::string>();
+                value && *value != m_fixedFontFamily) {
+                m_fixedFontFamily = *value;
+                changed = true;
+            }
+        }
+        if (const auto it = properties.find("systemFontPointSize"); it != properties.end()) {
+            double points = 0;
+            if (const auto d = it->second.get<double>())
+                points = *d;
+            else if (const auto i = it->second.get<int32_t>())
+                points = *i;
+            if (points > 0 && points != m_fontPointSize) {
+                m_fontPointSize = points;
+                changed = true;
+            }
+        }
+        if (changed || emptyReload)
+            apply();
     }
 
     void apply()
@@ -99,6 +186,7 @@ private:
             theme.highlight = kAccents[accent];
         theme.iconTheme = m_iconTheme;
         theme.fontFamily = m_fontFamily;
+        theme.fixedFontFamily = m_fixedFontFamily;
         theme.fontPointSize = m_fontPointSize > 0 ? m_fontPointSize : 9;
         theme.continuousCorners = ui::Theme::current().continuousCorners;
         ui::Theme::setCurrent(theme);
@@ -115,8 +203,13 @@ private:
     std::string m_settingsPath;
     base::dbus::Proxy m_appearance;
     base::dbus::Match m_iconThemeChanged;
+    base::dbus::Match m_fontChanged;
+    base::dbus::Match m_fontPointSizeChanged;
+    base::dbus::Match m_propertiesChanged;
+    base::dbus::PendingCall m_appearanceRead;
     std::string m_iconTheme;
     std::string m_fontFamily;
+    std::string m_fixedFontFamily;
     double m_fontPointSize = 9;
 };
 
