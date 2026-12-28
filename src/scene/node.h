@@ -12,6 +12,7 @@
 #include <string>
 #include <deque>
 
+#include "render/damage.h"
 #include "render/renderer.h"
 #include "base/region.h"
 
@@ -111,6 +112,13 @@ public:
 
     // Whether nothing below this node among its siblings shows inside `viewport`.
     virtual bool occludesViewport(const base::Rect &) const { return false; }
+
+    // Local bounds of a background blur this node samples from the scene behind it.
+    virtual bool readsBackgroundBlur() const { return false; }
+    virtual base::Rect backgroundBlurBounds() const { return {}; }
+    virtual render::BackdropReach backgroundBlurReach(double /*scale*/) const { return {}; }
+    // Zero disables kept-backdrop caching so repaints expand to the full sampled region.
+    virtual uint64_t backgroundBlurOwner() const { return damageId(); }
 
     // False leaves them to the parent.
     virtual bool renderSiblingsBelow(render::Renderer &, size_t /*begin*/, size_t /*end*/) const

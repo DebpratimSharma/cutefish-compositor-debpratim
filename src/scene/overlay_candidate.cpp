@@ -44,30 +44,26 @@ void collectBlurSamples(const Node &node, const base::Rect &outputRect,
 {
     if (!node.isVisible())
         return;
+    const base::Rect absolute = node.absoluteGeometry();
+    const base::Point position = node.absolutePosition();
+    const auto add = [&](const base::Rect &rect) {
+        const base::Rect visible = rect.intersected(absolute).intersected(outputRect);
+        if (visible.isEmpty())
+            return;
+        // Match BackdropFilter::draw's edge-clamped capture coverage.
+        constexpr int halo = render::kBackdropBlurSupport + 2;
+        base::Rect coverage = visible.adjusted(-halo, -halo, halo, halo);
+        coverage.moveLeft(std::clamp(coverage.left(), outputRect.left(),
+                                     std::max(outputRect.left(),
+                                              outputRect.right() - coverage.width())));
+        coverage.moveTop(std::clamp(coverage.top(), outputRect.top(),
+                                    std::max(outputRect.top(),
+                                             outputRect.bottom() - coverage.height())));
+        samples.push_back(coverage.intersected(outputRect));
+    };
+    if (node.readsBackgroundBlur())
+        add(node.backgroundBlurBounds().translated(position));
     if (const auto *surface = dynamic_cast<const SurfaceNode *>(&node)) {
-        const base::Rect absolute = node.absoluteGeometry();
-        const base::Point position = node.absolutePosition();
-        const auto add = [&](const base::Rect &rect) {
-            const base::Rect visible = rect.intersected(absolute).intersected(outputRect);
-            if (visible.isEmpty())
-                return;
-            // Match BackdropFilter::draw's edge-clamped capture coverage.
-            constexpr int halo = render::kBackdropBlurSupport + 2;
-            base::Rect coverage = visible.adjusted(-halo, -halo, halo, halo);
-            coverage.moveLeft(std::clamp(coverage.left(), outputRect.left(),
-                                         std::max(outputRect.left(),
-                                                  outputRect.right() - coverage.width())));
-            coverage.moveTop(std::clamp(coverage.top(), outputRect.top(),
-                                        std::max(outputRect.top(),
-                                                 outputRect.bottom() - coverage.height())));
-            samples.push_back(coverage.intersected(outputRect));
-        };
-        if (surface->readsBackgroundBlur()) {
-            add(surface->backgroundBlurRect().translated(position).united(
-                    ui::toBase(surface->backgroundBlurShape().boundingRect())
-                            .translated(position)
-                            .toEnclosingRect()));
-        }
         if (surface->readsSubsurfaceBlur())
             add(surface->subsurfaceBlurRect().translated(position));
         if (surface->readsContentGlass())

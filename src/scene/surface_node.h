@@ -60,10 +60,12 @@ public:
                            const std::vector<render::BackdropItem> &items = {});
 
     bool hasBackgroundBlur() const { return !m_blurRect.isEmpty(); }
-    bool readsBackgroundBlur() const
+    bool readsBackgroundBlur() const override
     {
         return hasBackgroundBlur() && !render::usesOpaqueBackdrop(m_glass);
     }
+    base::Rect backgroundBlurBounds() const override;
+    render::BackdropReach backgroundBlurReach(double scale) const override;
     base::Rect backgroundBlurRect() const { return m_blurRect; }
     int backgroundBlurRadius() const { return m_blurRadius; }
     const render::GlassParams &glass() const { return m_glass; }

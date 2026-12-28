@@ -224,7 +224,9 @@ private:
             font->scale = m_size / static_cast<float>(font->face->size->metrics.y_ppem);
         }
         font->hb = hb_ft_font_create_referenced(font->face);
-        hb_ft_font_set_load_flags(font->hb, FT_LOAD_DEFAULT);
+        // Shape with unhinted linear advances so spacing stays proportional and
+        // matches rasterization at every display density.
+        hb_ft_font_set_load_flags(font->hb, FT_LOAD_NO_HINTING);
         m_fonts[index] = std::move(font);
         return m_fonts[index].get();
     }
@@ -285,7 +287,7 @@ void shapeRun(const Text& text, const Run& run, bool rtl, Layout& layout)
         Glyph glyph {run.font, infos[i].codepoint, layout.advance + positions[i].x_offset * unit,
                      -positions[i].y_offset * unit};
         layout.glyphs.push_back(glyph);
-        if (!FT_Load_Glyph(run.font->face, glyph.id, FT_LOAD_DEFAULT)) {
+        if (!FT_Load_Glyph(run.font->face, glyph.id, FT_LOAD_NO_HINTING)) {
             const auto& gm = run.font->face->glyph->metrics;
             layout.left = std::min(layout.left,
                                    static_cast<int>(std::floor(glyph.x + gm.horiBearingX * unit)));
@@ -408,21 +410,25 @@ Image TextRenderer::renderText(std::string_view text, int pixelSize, const rende
 {
     const Layout layout = shape(singleLine(text), pixelSize, m_impl->fonts);
     rasterDensity = std::clamp(rasterDensity, 1.0, 4.0);
+    const bool fractionalDensity = std::abs(rasterDensity - std::round(rasterDensity)) > 1e-3;
     Image image(base::Size(int(std::ceil(layout.size().width() * rasterDensity)),
                            int(std::ceil(layout.size().height() * rasterDensity))));
     for (const auto& glyph : layout.glyphs) {
         FT_Face face = glyph.font->face;
 
-        struct RestoreSize {
-            FT_Face face;
-            int size;
+        struct RestoreFace {
+            FT_Face sizeFace = nullptr;
+            int size = 0;
+            FT_Face transformFace = nullptr;
 
-            ~RestoreSize()
+            ~RestoreFace()
             {
-                if (face)
-                    FT_Set_Pixel_Sizes(face, 0, size);
+                if (transformFace)
+                    FT_Set_Transform(transformFace, nullptr, nullptr);
+                if (sizeFace)
+                    FT_Set_Pixel_Sizes(sizeFace, 0, size);
             }
-        } restore {nullptr, pixelSize};
+        } restore {nullptr, pixelSize, nullptr};
 
         const bool scalable = FT_IS_SCALABLE(face);
         if (rasterDensity > 1 && scalable) {
@@ -430,19 +436,37 @@ Image TextRenderer::renderText(std::string_view text, int pixelSize, const rende
             if (FT_Set_Char_Size(face, 0, FT_F26Dot6(std::lround(pixelSize * rasterDensity * 64)),
                                  72, 72))
                 continue;
-            restore.face = face;
+            restore.sizeFace = face;
         }
-        if (FT_Load_Glyph(face, glyph.id, FT_LOAD_DEFAULT | FT_LOAD_COLOR) ||
+        // Light hinting aligns vertical stems at whole densities while keeping
+        // horizontal outlines unhinted; fractional densities stay unhinted.
+        const FT_Int32 flags = scalable
+                ? ((fractionalDensity ? FT_LOAD_NO_HINTING : FT_LOAD_TARGET_LIGHT) | FT_LOAD_COLOR)
+                : (FT_LOAD_DEFAULT | FT_LOAD_COLOR);
+        const double penX = (glyph.x - layout.left) * rasterDensity;
+        int floorX = static_cast<int>(std::floor(penX));
+        if (scalable) {
+            FT_Pos subpixelX = static_cast<FT_Pos>(std::lround((penX - floorX) * 64.0));
+            if (subpixelX >= 64) {
+                ++floorX;
+                subpixelX = 0;
+            }
+            FT_Vector delta {subpixelX, 0};
+            FT_Set_Transform(face, nullptr, &delta);
+            restore.transformFace = face;
+        }
+        if (FT_Load_Glyph(face, glyph.id, flags) ||
             FT_Render_Glyph(face->glyph, FT_RENDER_MODE_NORMAL))
             continue;
         const auto& bitmap = face->glyph->bitmap;
         if (!bitmap.width || !bitmap.rows)
             continue;
         const float scale = scalable ? glyph.font->scale : glyph.font->scale * rasterDensity;
-        const int x = std::lround((glyph.x - layout.left) * rasterDensity +
-                                  face->glyph->bitmap_left * scale);
-        const int y = std::lround((glyph.y - layout.top) * rasterDensity -
-                                  face->glyph->bitmap_top * scale);
+        const int x = scalable
+                ? floorX + static_cast<int>(std::lround(face->glyph->bitmap_left * scale))
+                : static_cast<int>(std::lround(penX + face->glyph->bitmap_left * scale));
+        const int y = static_cast<int>(std::lround((glyph.y - layout.top) * rasterDensity -
+                                         face->glyph->bitmap_top * scale));
         const bool colored = bitmap.pixel_mode == FT_PIXEL_MODE_BGRA;
         ui::Bitmap mask(int(bitmap.width), int(bitmap.rows),
                         colored ? ui::Bitmap::Format::Rgba8888Premultiplied

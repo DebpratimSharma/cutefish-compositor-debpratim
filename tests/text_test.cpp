@@ -201,3 +201,17 @@ TEST_F(TitleText, SetFontFamilySwitchesAndResets)
     EXPECT_TRUE(renderer.fontFamily().empty());
     EXPECT_EQ(pixels("Title WWW iii"), baseline);
 }
+
+TEST_F(TitleText, UnhintedShapingMatchesLinearAdvanceAcrossDensities)
+{
+    const cutefish::base::Size single = textSize("l", 13);
+    const cutefish::base::Size ten = textSize("llllllllll", 13);
+    // Repeated narrow glyphs scale without compounding 1x integer-hinting rounding error.
+    EXPECT_LE(ten.width(), single.width() * 10);
+    for (double density : {1.0, 1.25, 1.5, 2.0}) {
+        const auto before = renderer.renderText("llllllllll", 13, {1, 1, 1, 1}, density);
+        EXPECT_FALSE(before.size().isEmpty());
+        // Rendering must not leave a subpixel transform or scaled size on the face.
+        EXPECT_EQ(textSize("llllllllll", 13), ten);
+    }
+}

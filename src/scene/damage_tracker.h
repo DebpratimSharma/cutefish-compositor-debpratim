@@ -69,7 +69,7 @@ public:
     {
         std::vector<base::Rect> result;
         for (const Blur &blur : m_blurs) {
-            if (blur.stale || !kept || !kept(blur.owner))
+            if (blur.stale || !blur.owner || !kept || !kept(blur.owner))
                 result.push_back(blur.sampled);
             else if (!blur.read.isEmpty())
                 result.push_back(blur.read);
@@ -81,7 +81,7 @@ public:
     {
         std::vector<render::KeptBackdrop> result;
         for (const Blur &blur : m_blurs)
-            if (kept(blur.owner))
+            if (blur.owner && kept(blur.owner))
                 result.push_back({blur.owner, blur.stale ? base::Rect() : blur.changed, blur.stale});
         return result;
     }
@@ -201,29 +201,24 @@ private:
                                            {}, {}, outside});
                 }
             }
-            if (!hidden && surface && surface->readsBackgroundBlur()) {
+            if (!hidden && node.readsBackgroundBlur()) {
                 const base::Point position = node.absolutePosition();
                 const base::Rect blurred =
-                        surface->backgroundBlurRect()
-                                .translated(position)
-                                .united(ui::toBase(surface->backgroundBlurShape().boundingRect())
-                                                .translated(position)
-                                                .toEnclosingRect())
-                                .intersected(absolute);
+                        node.backgroundBlurBounds().translated(position).intersected(absolute);
                 if (!blurred.isEmpty()) {
                     if (transform != 0 || scale <= 0) {
                         filtered |= blurred.intersects(viewport);
                     } else {
                         const int halo = render::kBackdropBlurSupport + int(std::ceil(2 / scale));
                         const base::Rect sampled = blurred.adjusted(-halo, -halo, halo, halo);
-                        const base::Rect outside = backdropChanged
-                                ? backdropChanged(node.damageId(), sampled).intersected(sampled)
+                        const uint64_t owner = node.backgroundBlurOwner();
+                        const base::Rect outside = backdropChanged && owner
+                                ? backdropChanged(owner, sampled).intersected(sampled)
                                 : base::Rect();
                         steps.push_back({{}, blurred.adjusted(-1, -1, 1, 1), frame.blurs.size()});
-                        frame.blurs.push_back({sampled, node.damageId(),
+                        frame.blurs.push_back({sampled, owner,
                                                changed || redrawn || outside == sampled,
-                                               render::backdropReach(surface->glass(),
-                                                                     surface->backgroundBlurItems(), scale),
+                                               node.backgroundBlurReach(scale),
                                                {}, {}, outside});
                     }
                 }

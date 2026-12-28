@@ -12,6 +12,7 @@
 #include "egl_test_util.h"
 #include "fake_renderer.h"
 #include "input/seat.h"
+#include "scene/damage_tracker.h"
 #include "scene/node.h"
 #include "scene/scene.h"
 #include "shm_test_util.h"
@@ -206,6 +207,54 @@ TEST_P(SwitcherGpuPixels, GpuPanelCompositesAsTheCpuOne)
     EXPECT_EQ(differing(gpu, again, 2, &whereAgain), 0)
             << "in " << whereAgain.x() << "," << whereAgain.y() << " " << whereAgain.width() << "x"
             << whereAgain.height();
+}
+
+TEST_P(SwitcherGpuPixels, PartialRepaintOverlappingSwitcherMatchesCompleteFrame)
+{
+    auto *background = surfaces->addChild(
+            std::make_unique<scene::ColorNode>(render::Color {0.95f, 0.95f, 0.95f, 1}));
+    background->setGeometry(kOutput);
+    auto *moving = surfaces->addChild(
+            std::make_unique<scene::ColorNode>(render::Color {0.1f, 0.2f, 0.8f, 1}));
+    view->showWindowCycle(windows, 1, "Cutefish-a");
+
+    const base::Rect panel = view->bounds();
+    const OutputRenderContext ctx = context();
+    renderer->setOutputContext(ctx);
+    ASSERT_TRUE(renderer->beginFrame(target.get()));
+    scene::DamageTracker tracker;
+    for (int frameIndex = 0; frameIndex < 5; ++frameIndex) {
+        if (frameIndex == 3)
+            view->selectWindowCycleEntry(2);
+        // Move a bar partially across the left edge of the switcher and within its blur halo.
+        moving->setGeometry({panel.x() - 30 + frameIndex * 12, panel.y() + 10, 40, panel.height() - 20});
+        const auto damage = tracker.update(*scene.root(), ctx.logicalViewport, ctx.scale);
+        const auto kept = [](uint64_t) {
+            return false;
+        };
+        const base::Rect physical = render::physicalDamage(damage, ctx, native);
+        const base::Rect repaint =
+                render::coverSamples(physical, tracker.samples(kept), ctx, native);
+        if (frameIndex > 0)
+            EXPECT_TRUE(repaint.contains(render::physicalDamage(panel, ctx, native)));
+        render::EglRendererTestAccess::applyRepaint(*renderer, repaint);
+        renderer->clear(scene.background());
+        scene.root()->render(*renderer);
+
+        ui::Bitmap partial(native, ui::Bitmap::Format::Rgba8888Premultiplied);
+        glReadPixels(0, 0, native.width(), native.height(), GL_RGBA, GL_UNSIGNED_BYTE,
+                     partial.bits());
+        partial = partial.mirrored(false, true).converted(ui::Bitmap::Format::Argb32Premultiplied);
+        const ui::Bitmap complete = renderer->captureFrame([&] {
+            renderer->clear(scene.background());
+            scene.root()->render(*renderer);
+        });
+        base::Rect where;
+        EXPECT_EQ(differing(partial, complete, 2, &where), 0)
+                << "frame=" << frameIndex << " diff in " << where.x() << "," << where.y() << " "
+                << where.width() << "x" << where.height();
+    }
+    renderer->cancelFrame();
 }
 
 INSTANTIATE_TEST_SUITE_P(States, SwitcherGpuPixels,

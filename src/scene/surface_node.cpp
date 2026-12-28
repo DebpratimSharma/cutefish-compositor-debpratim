@@ -68,6 +68,16 @@ void SurfaceNode::setBackgroundBlur(const base::Rect &rect, int radius, const re
         notifyDamage(rect.united(ui::toBase(shape.boundingRect()).toEnclosingRect()));
 }
 
+base::Rect SurfaceNode::backgroundBlurBounds() const
+{
+    return m_blurRect.united(ui::toBase(m_blurShape.boundingRect()).toEnclosingRect());
+}
+
+render::BackdropReach SurfaceNode::backgroundBlurReach(double scale) const
+{
+    return render::backdropReach(m_glass, m_blurItems, scale);
+}
+
 void SurfaceNode::setSubsurfaceBlur(const base::Rect &rect, int radius, const ui::Path &shape,
                                     const render::GlassParams &fill)
 {

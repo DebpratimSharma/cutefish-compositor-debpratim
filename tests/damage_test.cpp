@@ -825,3 +825,46 @@ TEST(Damage, AMovingLensRepaintsWhereItWasAndIsAndKeepsTheBlurBehind)
     node->setContentGlass({}, lens);
     EXPECT_EQ(tracker.update(root, viewport), base::Region(base::Rect(150, 110, 30, 20)));
 }
+
+TEST(Damage, NonSurfaceBlurNodeReportsSamplesAndRedrawsOnBackdropChange)
+{
+    class BlurNode final : public scene::Node
+    {
+    public:
+        bool readsBackgroundBlur() const override { return true; }
+        base::Rect backgroundBlurBounds() const override { return base::Rect(base::Point(), geometry().size()); }
+        render::BackdropReach backgroundBlurReach(double scale) const override
+        {
+            render::GlassParams glass;
+            glass.enabled = true;
+            glass.blurSigma = 8.0f;
+            glass.displacement = 18.0f;
+            return render::backdropReach(glass, scale);
+        }
+        uint64_t backgroundBlurOwner() const override { return 0; }
+    };
+
+    scene::Node root;
+    auto *backdrop = root.addChild(std::make_unique<scene::ColorNode>(render::Color {1, 1, 1, 1}));
+    backdrop->setGeometry({200, 150, 30, 30});
+    auto *panel = static_cast<BlurNode *>(root.addChild(std::make_unique<BlurNode>()));
+    panel->setGeometry({210, 120, 200, 80});
+
+    scene::DamageTracker tracker;
+    const base::Rect viewport(0, 0, 800, 600);
+    const auto kept = [](uint64_t) {
+        return true;
+    };
+    tracker.update(root, viewport);
+    const int halo = render::kBackdropBlurSupport + 2;
+    EXPECT_EQ(tracker.samples(kept),
+              (std::vector<base::Rect> {base::Rect(210, 120, 200, 80).adjusted(-halo, -halo, halo, halo)}));
+    EXPECT_TRUE(tracker.keptBackdrops(kept).empty());
+
+    // A partial change overlapping the left edge of the blur expands into it.
+    backdrop->setGeometry({190, 150, 40, 30});
+    const base::Region damage = tracker.update(root, viewport);
+    EXPECT_TRUE(damage.contains(base::Point(220, 160)));
+    EXPECT_EQ(tracker.samples(kept),
+              (std::vector<base::Rect> {base::Rect(210, 120, 200, 80).adjusted(-halo, -halo, halo, halo)}));
+}

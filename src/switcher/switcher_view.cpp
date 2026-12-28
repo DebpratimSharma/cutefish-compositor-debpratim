@@ -16,6 +16,7 @@
 #include "decoration/shadow.h"
 #include "decoration/shadow_node.h"
 #include "display/display_manager.h"
+#include "render/damage.h"
 #include "render/glass.h"
 #include "render/renderer.h"
 #include "scene/node.h"
@@ -107,13 +108,32 @@ public:
         return absoluteGeometry().adjusted(-1, -1, 1, 1);
     }
 
+    bool readsBackgroundBlur() const override
+    {
+        const decoration::Theme *theme = m_view->theme();
+        return !render::usesOpaqueBackdrop(panelGlass(theme && theme->darkMode()));
+    }
+
+    base::Rect backgroundBlurBounds() const override
+    {
+        return base::Rect(base::Point(), geometry().size());
+    }
+
+    render::BackdropReach backgroundBlurReach(double scale) const override
+    {
+        const decoration::Theme *theme = m_view->theme();
+        return render::backdropReach(panelGlass(theme && theme->darkMode()), scale);
+    }
+
+    uint64_t backgroundBlurOwner() const override { return 0; }
+
     void releaseRenderResources() override { m_view->releaseRenderResources(); }
 
 protected:
     void paint(render::Renderer &renderer, const base::Rect &bounds) const override
     {
         render::Texture *texture = m_view->panelTexture(renderer);
-        if (!texture)
+        if (!texture || !renderer.drawsInto(absolutePaintBounds()))
             return;
         const decoration::Theme *theme = m_view->theme();
         const bool darkMode = theme && theme->darkMode();
@@ -234,6 +254,7 @@ private:
         const bool shown = m_selected >= 0 && m_selected < int(m_names.size());
         m_name->setText(shown ? m_names[size_t(m_selected)] : std::string());
         m_name->setVisible(shown);
+        m_name->requestPaint();
     }
 
     std::vector<ApplicationIcon *> m_icons;
