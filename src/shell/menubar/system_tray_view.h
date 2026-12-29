@@ -45,7 +45,7 @@ public:
         std::function<std::string(const std::string &key, uint32_t modifiers)> shortcutText;
     };
 
-    static constexpr double kItemWidth = 40;
+    static constexpr double kItemWidth = BarContext::kIconSize + BarContext::kItemGap;
 
     SystemTrayView(BarContext *bar, SystemTrayModel *model, Host host);
     ~SystemTrayView() override;

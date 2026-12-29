@@ -61,6 +61,7 @@ StatusIcon::StatusIcon(BarContext *bar)
     m_indicator = m_content->addChild<Indicator>();
     m_indicator->setVisible(false);
     m_text = m_content->addChild<BarLabel>();
+    m_text->setFontFeatures({{"tnum", 1}});
     m_text->setVisible(false);
     updateContent();
     updateLook();
@@ -180,7 +181,7 @@ void StatusIcon::updateLook()
 
 double StatusIcon::preferredWidth() const
 {
-    return BarContext::kItemGap + m_content->horizontalExtent().preferred + BarContext::kSmallSpacing * 2;
+    return BarContext::kItemGap + m_content->horizontalExtent().preferred;
 }
 
 void StatusIcon::layout()
@@ -218,8 +219,7 @@ void ClockItem::setText(const std::string &text)
 
 double ClockItem::preferredWidth() const
 {
-    return BarContext::kItemGap / 2 + m_label->sizeHint().width + BarContext::kSmallSpacing * 2
-            + BarContext::kEdgeMargin;
+    return BarContext::kItemGap / 2 + m_label->sizeHint().width + BarContext::kEdgeMargin;
 }
 
 void ClockItem::updateLook()

@@ -55,9 +55,8 @@ public:
     double preferredWidth() const
     {
         if (m_avatar)
-            return BarContext::kItemGap / 2 + BarContext::kEdgeMargin + BarContext::kIconSize
-                    + BarContext::kSmallSpacing * 2;
-        return BarContext::kItemGap + m_label->sizeHint().width + BarContext::kSmallSpacing * 2;
+            return BarContext::kEdgeMargin + BarContext::kIconSize + BarContext::kItemGap / 2;
+        return BarContext::kMenuItemGap + m_label->sizeHint().width;
     }
 
     void setAvatar(const std::string &file, ui::Color color)
@@ -72,8 +71,7 @@ public:
     void updateLook()
     {
         if (m_label) {
-            if (m_row.kind == AppMenusModel::Kind::Application)
-                m_label->setWeight(bar()->lightContents() ? 600 : 500);
+            m_label->setWeight(m_row.kind == AppMenusModel::Kind::Application ? 700 : 500);
             m_label->setTextColor(bar()->menuTextColor());
             m_label->setDropShadow(bar()->lightContents());
         }

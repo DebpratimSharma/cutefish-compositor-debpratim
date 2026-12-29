@@ -212,22 +212,22 @@ TEST_F(MenuBarViewTest, ItemsAbutTheEdgeAndEachOther)
     const ui::RectF clock = onScreen(bar->clock());
     EXPECT_NEAR(1440, clock.x + clock.width, 1);
     EXPECT_DOUBLE_EQ(32, clock.height);
-    // 6 + text + 12 + 12.
-    EXPECT_GT(clock.width, 30);
+    // 8 + text + 14.
+    EXPECT_GT(clock.width, 22);
 
-    // The control centre's icon: 12 + 16 + 12, right before the clock.
+    // The control centre's icon: 8 + 16 + 8, right before the clock.
     const ui::RectF control = onScreen(bar->controlIcon());
-    EXPECT_DOUBLE_EQ(40, control.width);
+    EXPECT_DOUBLE_EQ(32, control.width);
     EXPECT_DOUBLE_EQ(clock.x, control.x + control.width);
     EXPECT_EQ(shell::shellDataFile("menubar/light/control.svg").empty(), false);
 
-    move(control.x + 20, 16);
+    move(control.x + 16, 16);
     EXPECT_FALSE(bar->controlIcon()->isPlateShown());
     bar->controlIcon()->setChecked(true);
     EXPECT_TRUE(bar->controlIcon()->isPlateShown());
     const ui::RectF plate = bar->controlIcon()->plateRect();
-    EXPECT_DOUBLE_EQ(3, plate.x);
-    EXPECT_DOUBLE_EQ(34, plate.width);
+    EXPECT_DOUBLE_EQ(2, plate.x);
+    EXPECT_DOUBLE_EQ(28, plate.width);
     EXPECT_DOUBLE_EQ(4, plate.y);
     EXPECT_DOUBLE_EQ(24, plate.height);
     EXPECT_FALSE(bar->lightContents());
@@ -307,7 +307,7 @@ TEST_F(MenuBarViewTest, IndicatorsPickTheIcons)
     bar->setDeviceUsage(std::make_unique<shell::DeviceUsage>(nullptr, nullptr, nullptr));
     bar->deviceUsage()->setUsesForTesting({{shell::DeviceUse::Microphone, 42, {}, "recorder"}});
     frame();
-    EXPECT_DOUBLE_EQ(12 + 16 + 6 + 6 + 12, onScreen(bar->controlIcon()).width);
+    EXPECT_DOUBLE_EQ(8 + 16 + 4 + 6 + 8, onScreen(bar->controlIcon()).width);
     ASSERT_EQ(1u, bar->deviceUsage()->applications().size());
     EXPECT_EQ("recorder", bar->deviceUsage()->applications().front().name);
     EXPECT_TRUE(bar->deviceUsage()->applications().front().microphone);
@@ -387,7 +387,7 @@ TEST_F(MenuBarViewTest, ARightClickOnAControlOffersToRemoveIt)
     EXPECT_TRUE(bar->menuBar().isControlShown(shell::MenuBar::Control::Battery));
 
     const ui::RectF control = onScreen(bar->controlIcon());
-    click(control.x + 20, 16, BTN_RIGHT);
+    click(control.x + 16, 16, BTN_RIGHT);
     EXPECT_FALSE(bar->controlMenu()->isOpen());
     EXPECT_EQ(std::vector<Panel> {Panel::ControlCenter}, panels.opened);
 
@@ -400,7 +400,7 @@ TEST_F(MenuBarViewTest, AnIconTogglesItsPanelUnderItsPlate)
     FakePanels panels;
     bar->addPanels(&panels);
     const ui::RectF control = onScreen(bar->controlIcon());
-    click(control.x + 20, 16);
+    click(control.x + 16, 16);
     ASSERT_EQ(1u, panels.opened.size());
     EXPECT_EQ(Panel::ControlCenter, panels.opened.front());
     EXPECT_EQ(bar->window(), panels.lastBar);
@@ -424,18 +424,18 @@ TEST_F(MenuBarViewTest, AnIconTogglesItsPanelUnderItsPlate)
 
     const ui::RectF clock = onScreen(bar->clock());
 
-    click(control.x + 20, 16);
+    click(control.x + 16, 16);
     EXPECT_EQ(1u, panels.opened.size());
     EXPECT_FALSE(bar->controlIcon()->isChecked());
     EXPECT_FALSE(bar->panelOpen());
 
     EXPECT_FALSE(bar->controlIcon()->isPlateShown());
     EXPECT_TRUE(surface->backgroundBlurRect().isEmpty());
-    move(clock.x + 20, 16);
+    move(clock.x + 16, 16);
     EXPECT_FALSE(bar->clock()->isPlateShown());
     EXPECT_TRUE(surface->backgroundBlurRect().isEmpty());
 
-    click(clock.x + 20, 16);
+    click(clock.x + 16, 16);
     EXPECT_EQ(1u, panels.opened.size());
     bar->removePanels(&panels);
 }
@@ -545,21 +545,21 @@ TEST_F(MenuBarViewTest, TrayItemsSitRightToLeftAndTakeClicks)
 
     shell::TrayItemView *view = bar->tray()->item(0);
     const ui::RectF slot = onScreen(view);
-    EXPECT_DOUBLE_EQ(40, slot.width);
+    EXPECT_DOUBLE_EQ(32, slot.width);
     const ui::RectF tray = onScreen(bar->tray());
     EXPECT_DOUBLE_EQ(tray.x + tray.width, slot.x + slot.width);
 
-    click(slot.x + 20, 16);
+    click(slot.x + 16, 16);
     ASSERT_TRUE(test::runUntil([&] { return !item.calls.empty(); }));
-    EXPECT_EQ("Activate " + std::to_string(int(slot.x + 20)) + ",16", item.calls.front());
+    EXPECT_EQ("Activate " + std::to_string(int(slot.x + 16)) + ",16", item.calls.front());
 
     ASSERT_TRUE(test::runUntil([&] { return bar->menuBar().systemTray().at(0)->menu(); }));
-    click(slot.x + 20, 16, BTN_RIGHT);
+    click(slot.x + 16, 16, BTN_RIGHT);
     EXPECT_TRUE(view->isPlateShown());
     ASSERT_TRUE(test::runUntil([&] { return bar->tray()->openMenu() != nullptr; })) << item.calls.size();
     EXPECT_TRUE(view->isPlateShown());
     EXPECT_TRUE(test::runUntil([&] { return exporter.called("AboutToShow 0"); }));
-    click(slot.x + 20, 16, BTN_RIGHT);
+    click(slot.x + 16, 16, BTN_RIGHT);
     EXPECT_EQ(nullptr, bar->tray()->openMenu());
     move(700, 500);
     EXPECT_FALSE(view->isPlateShown());
@@ -582,7 +582,7 @@ TEST_F(MenuBarViewTest, ARightClickOpensTheTrayMenuOnce)
     ASSERT_TRUE(test::runUntil([&] { return exporter.called("GetLayout 0 1"); }));
 
     const ui::RectF slot = onScreen(bar->tray()->item(0));
-    click(slot.x + 20, 16, BTN_RIGHT);
+    click(slot.x + 16, 16, BTN_RIGHT);
     ASSERT_TRUE(test::runUntil([&] { return bar->tray()->openMenu() != nullptr; }));
     ASSERT_TRUE(test::runUntil([&] { return exporter.called("Event 0 opened"); }));
     test::runFor(std::chrono::milliseconds(100));
@@ -595,7 +595,7 @@ TEST_F(MenuBarViewTest, ARightClickOpensTheTrayMenuOnce)
     EXPECT_EQ((std::vector<std::string>{"AboutToShow 0", "Event 0 opened"}), events);
     EXPECT_TRUE(item.calls.empty());
 
-    click(slot.x + 20, 16, BTN_RIGHT);
+    click(slot.x + 16, 16, BTN_RIGHT);
     EXPECT_EQ(nullptr, bar->tray()->openMenu());
     ASSERT_TRUE(test::runUntil([&] { return exporter.called("Event 0 closed"); }));
     test::runFor(std::chrono::milliseconds(50));
@@ -618,10 +618,10 @@ TEST_F(MenuBarViewTest, ALeftClickOpensTheMenuOfAnItemThatIsOnlyAMenu)
     ASSERT_TRUE(test::runUntil([&] { return bar->menuBar().systemTray().at(0)->menu(); }));
 
     const ui::RectF slot = onScreen(bar->tray()->item(0));
-    click(slot.x + 20, 16);
+    click(slot.x + 16, 16);
     ASSERT_TRUE(test::runUntil([&] { return bar->tray()->openMenu() != nullptr; }));
     EXPECT_TRUE(exporter.called("AboutToShow 0"));
-    click(slot.x + 20, 16);
+    click(slot.x + 16, 16);
     EXPECT_EQ(nullptr, bar->tray()->openMenu());
     test::runFor(std::chrono::milliseconds(50));
     EXPECT_TRUE(item.calls.empty());
@@ -629,9 +629,9 @@ TEST_F(MenuBarViewTest, ALeftClickOpensTheMenuOfAnItemThatIsOnlyAMenu)
     item.itemIsMenu = false;
     item.object.emitSignal("NewTitle");
     test::runFor(std::chrono::milliseconds(100));
-    click(slot.x + 20, 16);
+    click(slot.x + 16, 16);
     ASSERT_TRUE(test::runUntil([&] { return !item.calls.empty(); }));
-    EXPECT_EQ("Activate " + std::to_string(int(slot.x + 20)) + ",16", item.calls.front());
+    EXPECT_EQ("Activate " + std::to_string(int(slot.x + 16)) + ",16", item.calls.front());
     EXPECT_EQ(nullptr, bar->tray()->openMenu());
 }
 
@@ -653,7 +653,7 @@ TEST_F(MenuBarViewTest, AnItemThatLeavesTakesItsOpenMenu)
     ASSERT_TRUE(test::runUntil([&] { return bar->menuBar().systemTray().at(0)->menu(); }));
 
     const ui::RectF slot = onScreen(bar->tray()->item(0));
-    click(slot.x + 20, 16, BTN_RIGHT);
+    click(slot.x + 16, 16, BTN_RIGHT);
     ASSERT_TRUE(test::runUntil([&] { return bar->tray()->openMenu() != nullptr; }));
 
     exporter.reset();
@@ -723,15 +723,15 @@ TEST_F(MenuBarViewTest, ApplicationItemsSitBeforeTheTrayOnWholePixels)
     EXPECT_EQ(first.get(), right->item());
     const ui::RectF leftSlot = onScreen(left);
     const ui::RectF rightSlot = onScreen(right);
-    EXPECT_DOUBLE_EQ(58, leftSlot.width);
-    EXPECT_DOUBLE_EQ(43, rightSlot.width);
+    EXPECT_DOUBLE_EQ(56, leftSlot.width);
+    EXPECT_DOUBLE_EQ(41, rightSlot.width);
     EXPECT_DOUBLE_EQ(leftSlot.x + leftSlot.width, rightSlot.x);
     const ui::RectF next = onScreen(bar->batteryIcon()->isVisible() ? static_cast<ui::View *>(bar->batteryIcon())
                                                                      : bar->controlIcon());
     EXPECT_NEAR(next.x, rightSlot.x + rightSlot.width, 1);
-    EXPECT_EQ(base::Rect(int(leftSlot.x) + 3, 0, 52, 32), second->screenRect());
-    EXPECT_DOUBLE_EQ(std::round(rightSlot.x + 3), rightSlot.x + 3);
-    EXPECT_EQ(base::Rect(int(rightSlot.x) + 3, 0, 37, 32), first->screenRect());
+    EXPECT_EQ(base::Rect(int(leftSlot.x) + 2, 0, 52, 32), second->screenRect());
+    EXPECT_DOUBLE_EQ(std::round(rightSlot.x + 2), rightSlot.x + 2);
+    EXPECT_EQ(base::Rect(int(rightSlot.x) + 2, 0, 37, 32), first->screenRect());
     EXPECT_EQ(first->screenRect(), firstHeard.place);
     EXPECT_EQ(bar->window()->surface(), firstSurface->parentSurface());
 
@@ -743,7 +743,7 @@ TEST_F(MenuBarViewTest, ApplicationItemsSitBeforeTheTrayOnWholePixels)
     EXPECT_EQ(60, firstSurface->contentSize().width());
     EXPECT_EQ(rightEdge, first->screenRect().right());
     EXPECT_EQ(base::Rect(rightEdge - 60, 0, 60, 32), first->screenRect());
-    EXPECT_EQ(first->screenRect().x() - 6 - 52, second->screenRect().x());
+    EXPECT_EQ(first->screenRect().x() - 4 - 52, second->screenRect().x());
     draw(firstSurface.get(), 37);
     frame();
     EXPECT_EQ(rightEdge, first->screenRect().right());
@@ -753,7 +753,7 @@ TEST_F(MenuBarViewTest, ApplicationItemsSitBeforeTheTrayOnWholePixels)
     EXPECT_TRUE(firstHeard.highlighted);
     EXPECT_TRUE(right->isPlateShown());
     const ui::RectF plate = right->plateRect();
-    EXPECT_DOUBLE_EQ(3, plate.x);
+    EXPECT_DOUBLE_EQ(2, plate.x);
     EXPECT_DOUBLE_EQ(37, plate.width);
 
     second.reset();

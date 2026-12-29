@@ -85,7 +85,7 @@ class StopItem : public BarItem
 public:
     explicit StopItem(BarContext *bar);
 
-    double preferredWidth() const { return BarContext::kItemGap + BarContext::kIconSize + 2 * BarContext::kSmallSpacing; }
+    double preferredWidth() const { return BarContext::kItemGap + BarContext::kIconSize; }
     void updateLook();
 
 protected:

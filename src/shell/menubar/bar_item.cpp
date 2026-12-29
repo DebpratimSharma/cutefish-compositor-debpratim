@@ -312,6 +312,7 @@ BarLabel::BarLabel()
     m_label = addChild<ui::StyledLabel>();
     for (ui::Label *label : {m_shadowText, static_cast<ui::Label *>(m_label)}) {
         label->setFontSize(BarContext::kFontPointSize * 4 / 3);
+        label->setWeight(m_weight);
         label->setElide(ui::Label::Elide::None);
     }
     m_label->setSubpixelAntialiasing(false);
