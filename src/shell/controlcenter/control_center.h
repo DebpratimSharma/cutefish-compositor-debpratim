@@ -58,6 +58,9 @@ public:
     // Call deviceUsersChanged() when the source's applications change.
     void setDeviceUsersSource(std::function<std::vector<DeviceUser>()> source);
     void deviceUsersChanged();
+    void setCaptureActions(std::function<bool()> isRecording, std::function<void()> startScreenshot,
+                           std::function<void()> toggleRecording);
+    void screenRecordingChanged();
 
     base::Signal<const std::string &, const std::string &> vpnFailed;
 

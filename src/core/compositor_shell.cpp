@@ -872,6 +872,17 @@ void CompositorShell::initShell()
             [bar, screenshot] { bar->setRecording(screenshot->isRecording()); }));
     auto *controlCenter = m_shell->addComponent(
             shell::ControlCenter::create(m_shell.get(), bar->menuBar(), &notifications->notifications().settings()));
+    controlCenter->setCaptureActions(
+            [screenshot] { return screenshot->isRecording(); },
+            [screenshot] { screenshot->startCaptureMode(shell::ScreenCapture::Image); },
+            [screenshot] {
+                if (screenshot->isRecording())
+                    screenshot->stopRecording();
+                else
+                    screenshot->startCaptureMode(shell::ScreenCapture::Video);
+            });
+    m_shellSubscriptions.push_back(screenshot->recordingChanged.connect(
+            [controlCenter] { controlCenter->screenRecordingChanged(); }));
     const auto applyControlCenterDesign = [shell = m_shell.get(), menuBarService] {
         shell->setControlCenterDesign(
                 menuBarService->controlCenterStyle() == shell::MenuBar::ControlCenterStyle::Cutefish

@@ -349,6 +349,24 @@ void ControlCenter::openPanel(Panel panel, ShellWindow *bar, const base::Rect &a
         view->onBluetoothDetail = [this] { showDetail(std::make_unique<BluetoothPanel>(*m_services)); };
         view->onDisplayDetail = [this] { showDetail(std::make_unique<DisplayPanel>(*m_services)); };
         view->onSoundDetail = [this] { showDetail(std::make_unique<VolumePanel>(*m_services)); };
+        view->onScreenshotRequested = [this] {
+            close(Panel::ControlCenter);
+            finishClosing();
+            const std::shared_ptr<bool> alive = m_alive;
+            core::mainLoop()->post([this, alive] {
+                if (*alive)
+                    m_services->startScreenshot();
+            });
+        };
+        view->onScreenRecordRequested = [this] {
+            close(Panel::ControlCenter);
+            finishClosing();
+            const std::shared_ptr<bool> alive = m_alive;
+            core::mainLoop()->post([this, alive] {
+                if (*alive)
+                    m_services->toggleScreenRecording();
+            });
+        };
         auto pager = std::make_unique<ControlCenterPager>(std::move(view));
         open.pager = pager.get();
         pager->onSizeChanged = [this] { resizeControlCenter(); };
@@ -599,6 +617,8 @@ bool ControlCenter::goOut(Open &open)
     finishClosing();
     window->setAcceptsInput(false);
     LevelSlider::cancelPresses(open.root);
+    if (open.controlCenter)
+        open.controlCenter->cancelDrag();
     if (auto *network = dynamic_cast<NetworkPanel *>(open.pager->detailPage()))
         network->setShownForScans(false);
     m_closing = std::move(open);
@@ -614,6 +634,8 @@ void ControlCenter::finishClosing()
 {
     if (!m_closing.window)
         return;
+    if (m_closing.controlCenter)
+        m_closing.controlCenter->cancelDrag();
     m_closing.presence.reset();
     std::shared_ptr<ui::Window> doomed(std::move(m_closing.window));
     doomed->hide();
@@ -687,6 +709,11 @@ void ControlCenter::showDetail(std::unique_ptr<StatusPanelView> page)
 
 void ControlCenter::escape(Panel panel)
 {
+    if (panel == Panel::ControlCenter && m_open[0].controlCenter && m_open[0].controlCenter->isEditing()
+        && (!m_open[0].pager || !m_open[0].pager->isShowingDetail())) {
+        m_open[0].controlCenter->setEditing(false);
+        return;
+    }
     ControlCenterPager *pager = panel == Panel::ControlCenter ? m_open[0].pager : nullptr;
     if (!pager || !pager->isShowingDetail()) {
         close(panel);
@@ -716,6 +743,8 @@ void ControlCenter::close(Panel panel)
         open.controlCenter->onBluetoothDetail = nullptr;
         open.controlCenter->onDisplayDetail = nullptr;
         open.controlCenter->onSoundDetail = nullptr;
+        open.controlCenter->onScreenshotRequested = nullptr;
+        open.controlCenter->onScreenRecordRequested = nullptr;
     }
     if (open.pager) {
         open.pager->onSizeChanged = nullptr;
@@ -813,6 +842,20 @@ void ControlCenter::setDeviceUsersSource(std::function<std::vector<DeviceUser>()
 }
 
 void ControlCenter::deviceUsersChanged()
+{
+    refresh();
+}
+
+void ControlCenter::setCaptureActions(std::function<bool()> isRecording, std::function<void()> startScreenshot,
+                                      std::function<void()> toggleRecording)
+{
+    m_services->screenRecordingSource = std::move(isRecording);
+    m_services->onScreenshot = std::move(startScreenshot);
+    m_services->onToggleScreenRecording = std::move(toggleRecording);
+    refresh();
+}
+
+void ControlCenter::screenRecordingChanged()
 {
     refresh();
 }

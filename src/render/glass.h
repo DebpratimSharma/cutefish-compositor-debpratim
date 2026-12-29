@@ -156,6 +156,8 @@ struct BackdropItem {
     std::optional<GlassParams> glass;
     // Optional 0..1 interpolation between circular (0) and continuous squircle (1); < 0 follows `!circular`.
     float cornerContinuity = -1.0f;
+    // Whether this item contributes to a joined background frost aura.
+    bool joinAura = true;
 
     bool operator==(const BackdropItem &other) const = default;
 };

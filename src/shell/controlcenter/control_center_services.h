@@ -189,9 +189,27 @@ public:
 
     virtual void openSettings(const std::vector<std::string> &arguments) = 0;
 
+    virtual bool isScreenRecording() const { return false; }
+    virtual void startScreenshot() {}
+    virtual void toggleScreenRecording() {}
+
+    virtual bool supportsControlEditing() const { return false; }
+    virtual std::vector<std::string> controlOrder() const
+    {
+        return {"wifi",   "ethernet",   "bluetooth",      "media",      "dark_mode", "do_not_disturb",
+                "camera", "microphone", "brightness",     "sound"};
+    }
+    virtual void setControlOrder(const std::vector<std::string> &) {}
+    // Empty for default shape, or "circle" / "pill".
+    virtual std::string controlShape(const std::string &) const { return {}; }
+    virtual void setControlShape(const std::string &, const std::string &) {}
+
     base::Signal<> changed;
     base::Signal<const std::string &, const std::string &> vpnFailed;
     std::function<std::vector<DeviceUser>()> deviceUsersSource;
+    std::function<bool()> screenRecordingSource;
+    std::function<void()> onScreenshot;
+    std::function<void()> onToggleScreenRecording;
 };
 
 std::string volumeIconName(bool hasSink, double volume);

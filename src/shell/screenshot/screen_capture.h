@@ -111,6 +111,7 @@ public:
     void takeScreenshot(bool toClipboard);
     void takePartialScreenshot(bool toClipboard);
     void startCaptureMode();
+    void startCaptureMode(Type type);
     void stopRecording();
     bool isRecording() const;
     // Taken at once, with the shutter and a notification, so no capture goes unseen.

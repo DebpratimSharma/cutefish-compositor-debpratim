@@ -9,6 +9,7 @@
 #include <memory>
 #include <optional>
 #include <string>
+#include <vector>
 
 #include "base/dbus.h"
 #include "base/signal.h"
@@ -104,6 +105,15 @@ public:
 
     base::Signal<> controlCenterStyleChanged;
 
+    // ControlCenter/Controls and ControlCenter/Shapes in shell.conf.
+    static const std::vector<std::string> &defaultControlCenterControls();
+    const std::vector<std::string> &controlCenterControls() const { return m_controlCenterControls; }
+    void setControlCenterControls(std::vector<std::string> controls);
+    std::string controlCenterShape(const std::string &id) const;
+    void setControlCenterShape(const std::string &id, const std::string &shape);
+
+    base::Signal<> controlCenterControlsChanged;
+
 private:
     static constexpr int kControlCount = 4;
 
@@ -133,6 +143,10 @@ private:
     bool m_desktopGradientSet = false;
     ControlCenterStyle m_controlCenterStyle = ControlCenterStyle::MacOS;
     bool m_controlCenterStyleSet = false;
+    std::vector<std::string> m_controlCenterControls = defaultControlCenterControls();
+    bool m_controlCenterControlsSet = false;
+    std::vector<std::pair<std::string, std::string>> m_controlCenterShapes;
+    bool m_controlCenterShapesSet = false;
     bool m_twentyFourTime = false;
     std::string m_timeLocale;
     std::string m_timeFormat;

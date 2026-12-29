@@ -104,7 +104,9 @@ public:
             if (!cc.mediaRadius)
                 cc.mediaRadius = 20.0;
             if (cc.frost == FrostStyle {})
-                cc.frost = FrostStyle {std::nullopt, 10.0, 0.08, 20.0};
+                cc.frost = FrostStyle {std::nullopt, 15.0, 0.04, 18.0};
+            if (!cc.presence)
+                cc.presence = PresenceStyle {{24.0, 260}, {28.0, 210}, 1.1, 1.0, 1.2, 0.8, -0.025, 6.0};
             break;
         }
         case ControlCenterDesign::Cutefish:

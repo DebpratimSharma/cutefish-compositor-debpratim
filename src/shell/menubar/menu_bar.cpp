@@ -27,8 +27,94 @@ static constexpr bool kControlDefaults[] = {true, true, true, false};
 static const char *const kBackgroundKey = "MenuBar/ShowBackground";
 static const char *const kDesktopGradientKey = "MenuBar/DesktopGradient";
 static const char *const kControlCenterStyleKey = "ControlCenter/Style";
+static const char *const kControlCenterControlsKey = "ControlCenter/Controls";
+static const char *const kControlCenterShapesKey = "ControlCenter/Shapes";
 
 namespace {
+
+const std::vector<std::string> &knownControlIds()
+{
+    static const std::vector<std::string> kIds = {
+            "wifi",          "media",      "ethernet",   "bluetooth",   "dark_mode",  "do_not_disturb",
+            "camera",        "microphone", "screenshot", "screen_record", "brightness", "sound",
+    };
+    return kIds;
+}
+
+std::vector<std::string> sanitizeControls(const std::vector<std::string> &input)
+{
+    const std::vector<std::string> &known = knownControlIds();
+    std::vector<std::string> result;
+    for (const std::string &id : input) {
+        if (std::find(known.begin(), known.end(), id) != known.end()
+            && std::find(result.begin(), result.end(), id) == result.end()) {
+            result.push_back(id);
+        }
+    }
+    return result;
+}
+
+std::vector<std::string> splitControls(const std::string &raw)
+{
+    std::vector<std::string> parsed;
+    size_t start = 0;
+    while (start <= raw.size()) {
+        const size_t comma = raw.find(',', start);
+        const std::string token = raw.substr(start, comma == std::string::npos ? std::string::npos : comma - start);
+        if (!token.empty())
+            parsed.push_back(token);
+        if (comma == std::string::npos)
+            break;
+        start = comma + 1;
+    }
+    return sanitizeControls(parsed);
+}
+
+std::string joinControls(const std::vector<std::string> &controls)
+{
+    std::string out;
+    for (size_t i = 0; i < controls.size(); ++i) {
+        if (i > 0)
+            out += ',';
+        out += controls[i];
+    }
+    return out;
+}
+
+std::vector<std::pair<std::string, std::string>> parseShapes(const std::string &raw)
+{
+    const std::vector<std::string> &known = knownControlIds();
+    std::vector<std::pair<std::string, std::string>> result;
+    size_t start = 0;
+    while (start < raw.size()) {
+        const size_t comma = raw.find(',', start);
+        const std::string token = raw.substr(start, comma == std::string::npos ? std::string::npos : comma - start);
+        const size_t colon = token.find(':');
+        if (colon != std::string::npos) {
+            const std::string id = token.substr(0, colon);
+            const std::string shape = token.substr(colon + 1);
+            if (std::find(known.begin(), known.end(), id) != known.end() && (shape == "circle" || shape == "pill")) {
+                std::erase_if(result, [&id](const auto &pair) { return pair.first == id; });
+                result.emplace_back(id, shape);
+            }
+        }
+        if (comma == std::string::npos)
+            break;
+        start = comma + 1;
+    }
+    return result;
+}
+
+std::string serializeShapes(const std::vector<std::pair<std::string, std::string>> &shapes)
+{
+    std::string out;
+    for (size_t i = 0; i < shapes.size(); ++i) {
+        if (i > 0)
+            out += ',';
+        out += shapes[i].first + ":" + shapes[i].second;
+    }
+    return out;
+}
 
 struct LoadedSettings
 {
@@ -36,6 +122,8 @@ struct LoadedSettings
     bool background = false;
     bool desktopGradient = false;
     MenuBar::ControlCenterStyle controlCenterStyle = MenuBar::ControlCenterStyle::MacOS;
+    std::optional<std::vector<std::string>> controlCenterControls;
+    std::vector<std::pair<std::string, std::string>> controlCenterShapes;
 };
 
 } // namespace
@@ -81,6 +169,11 @@ MenuBar::MenuBar(dbus::Connection *sessionBus, dbus::Connection *systemBus, Task
                 loaded.controlCenterStyle =
                         controlCenterStyleFromName(settings.stringValue(kControlCenterStyleKey, "macos"))
                                 .value_or(ControlCenterStyle::MacOS);
+                const std::string sentinel = "__unset__";
+                const std::string storedControls = settings.stringValue(kControlCenterControlsKey, sentinel);
+                if (storedControls != sentinel)
+                    loaded.controlCenterControls = splitControls(storedControls);
+                loaded.controlCenterShapes = parseShapes(settings.stringValue(kControlCenterShapesKey, ""));
                 return loaded;
             },
             [this](LoadedSettings loaded) {
@@ -105,6 +198,18 @@ MenuBar::MenuBar(dbus::Connection *sessionBus, dbus::Connection *systemBus, Task
                     m_controlCenterStyle = loaded.controlCenterStyle;
                     controlCenterStyleChanged();
                 }
+                bool controlCenterChanged = false;
+                if (!m_controlCenterControlsSet && loaded.controlCenterControls
+                    && *loaded.controlCenterControls != m_controlCenterControls) {
+                    m_controlCenterControls = *loaded.controlCenterControls;
+                    controlCenterChanged = true;
+                }
+                if (!m_controlCenterShapesSet && loaded.controlCenterShapes != m_controlCenterShapes) {
+                    m_controlCenterShapes = std::move(loaded.controlCenterShapes);
+                    controlCenterChanged = true;
+                }
+                if (controlCenterChanged)
+                    controlCenterControlsChanged();
             });
 }
 
@@ -239,6 +344,52 @@ std::optional<MenuBar::ControlCenterStyle> MenuBar::controlCenterStyleFromName(c
 const char *MenuBar::controlCenterStyleName(ControlCenterStyle style)
 {
     return style == ControlCenterStyle::Cutefish ? "cutefish" : "macos";
+}
+
+const std::vector<std::string> &MenuBar::defaultControlCenterControls()
+{
+    return knownControlIds();
+}
+
+void MenuBar::setControlCenterControls(std::vector<std::string> controls)
+{
+    m_controlCenterControlsSet = true;
+    controls = sanitizeControls(controls);
+    if (controls == m_controlCenterControls)
+        return;
+    m_controlCenterControls = std::move(controls);
+    const std::string joined = joinControls(m_controlCenterControls);
+    writeSettings(m_settingsPath,
+                  [joined](base::Settings &settings) { settings.setValue(kControlCenterControlsKey, joined); });
+    controlCenterControlsChanged();
+}
+
+std::string MenuBar::controlCenterShape(const std::string &id) const
+{
+    for (const auto &[key, shape] : m_controlCenterShapes) {
+        if (key == id)
+            return shape;
+    }
+    return {};
+}
+
+void MenuBar::setControlCenterShape(const std::string &id, const std::string &shape)
+{
+    m_controlCenterShapesSet = true;
+    const std::vector<std::string> &known = knownControlIds();
+    if (std::find(known.begin(), known.end(), id) == known.end())
+        return;
+    if (!shape.empty() && shape != "circle" && shape != "pill")
+        return;
+    if (controlCenterShape(id) == shape)
+        return;
+    std::erase_if(m_controlCenterShapes, [&id](const auto &pair) { return pair.first == id; });
+    if (!shape.empty())
+        m_controlCenterShapes.emplace_back(id, shape);
+    const std::string serialized = serializeShapes(m_controlCenterShapes);
+    writeSettings(m_settingsPath,
+                  [serialized](base::Settings &settings) { settings.setValue(kControlCenterShapesKey, serialized); });
+    controlCenterControlsChanged();
 }
 
 std::optional<MenuBar::Control> MenuBar::controlFromName(const std::string &name)

@@ -309,13 +309,18 @@ void ScreenCapture::takePartialScreenshot(bool toClipboard)
 
 void ScreenCapture::startCaptureMode()
 {
+    startCaptureMode(m_settings->lastType() == Video && !isRecording() ? Video : Image);
+}
+
+void ScreenCapture::startCaptureMode(Type type)
+{
     if (m_active) {
         if (m_style == Style::Toolbar)
             end();
         return;
     }
 
-    m_type = m_settings->lastType() == Video && !isRecording() ? Video : Image;
+    m_type = (type == Video && !isRecording()) ? Video : Image;
     m_source = std::clamp(m_settings->lastSource(), int(Screen), int(Region));
     m_clipboardShortcut = false;
     m_selection = {};

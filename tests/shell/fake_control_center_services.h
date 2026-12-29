@@ -4,6 +4,8 @@
 
 #pragma once
 
+#include <unordered_map>
+
 #include "shell/controlcenter/control_center_services.h"
 
 namespace cutefish::test {
@@ -85,6 +87,32 @@ public:
         changed();
     }
     void openSettings(const std::vector<std::string> &arguments) override { settings.push_back(arguments); }
+    bool isScreenRecording() const override { return recording; }
+    void startScreenshot() override { ++screenshots; }
+    void toggleScreenRecording() override
+    {
+        ++recordingToggles;
+        recording = !recording;
+        changed();
+    }
+    bool supportsControlEditing() const override { return editable; }
+    std::vector<std::string> controlOrder() const override
+    {
+        return customOrder.value_or(shell::ControlCenterServices::controlOrder());
+    }
+    void setControlOrder(const std::vector<std::string> &order) override { customOrder = order; }
+    std::string controlShape(const std::string &id) const override
+    {
+        const auto it = customShapes.find(id);
+        return it == customShapes.end() ? std::string() : it->second;
+    }
+    void setControlShape(const std::string &id, const std::string &shape) override
+    {
+        if (shape.empty())
+            customShapes.erase(id);
+        else
+            customShapes[id] = shape;
+    }
 
     bool hardware = true;
     bool wifiAdapter = true;
@@ -123,6 +151,12 @@ public:
     std::string requestedDisplayMode;
     std::vector<shell::DisplaySummary> displayList;
     std::vector<std::vector<std::string>> settings;
+    bool recording = false;
+    int screenshots = 0;
+    int recordingToggles = 0;
+    bool editable = false;
+    std::optional<std::vector<std::string>> customOrder;
+    std::unordered_map<std::string, std::string> customShapes;
 };
 
 } // namespace cutefish::test

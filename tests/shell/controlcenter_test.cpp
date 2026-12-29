@@ -43,6 +43,7 @@
 #include "shell_test_util.h"
 #include "temporary_directory.h"
 #include "ui/application.h"
+#include "ui/embedded_window.h"
 #include "ui/dialog_window.h"
 #include "ui/icon.h"
 #include "ui/label.h"
@@ -2210,17 +2211,30 @@ TEST_F(ControlCenterTest, ControlCenterDesignSwitchesLiveBetweenMacOSAndCutefish
     EXPECT_EQ(20.0, shell::shellStyle().controlCenter.moduleRadius);
     EXPECT_EQ(20.0, shell::shellStyle().controlCenter.mediaRadius);
 
+    EXPECT_TRUE(shell::shellStyle().controlCenter.presence.has_value());
+
     services->ethernet = shell::NetworkDevices::Ethernet::Connected;
     services->bluetooth = true;
     center->openPanel(Panel::ControlCenter, bar.get(), item(178));
     frame();
     ASSERT_TRUE(center->isOpen(Panel::ControlCenter));
+    // MacOS Control Center uses a smooth appear spring.
+    EXPECT_LT(center->controlCenterPager()->opacity(), 1.0);
+    frames(std::chrono::milliseconds(64));
+    EXPECT_GT(center->controlCenterPager()->opacity(), 0.0);
+    EXPECT_LT(center->controlCenterPager()->opacity(), 1.0);
+    frames(std::chrono::milliseconds(260));
+    EXPECT_DOUBLE_EQ(1.0, center->controlCenterPager()->opacity());
     shell::ControlCenterView *view = center->controlCenterView();
     EXPECT_TRUE(view->isSeparate());
     EXPECT_EQ(292, center->controlCenterPager()->geometry().width);
-    EXPECT_EQ(312, center->popupWindow(Panel::ControlCenter)->drawnBounds().width());
-    EXPECT_FLOAT_EQ(10.0f, center->popupWindow(Panel::ControlCenter)->surface()->glass().auraSpread);
-    EXPECT_FLOAT_EQ(0.0f, center->popupWindow(Panel::ControlCenter)->surface()->glass().auraInset);
+    const double frostSpread = shell::shellStyle().controlCenter.frost.spread.value_or(0);
+    EXPECT_EQ(292 + 2 * int(std::min(frostSpread, shell::panel::kModulesMargin)),
+              center->popupWindow(Panel::ControlCenter)->drawnBounds().width());
+    EXPECT_FLOAT_EQ(float(frostSpread),
+                    center->popupWindow(Panel::ControlCenter)->surface()->glass().auraSpread);
+    EXPECT_FLOAT_EQ(float(shell::shellStyle().controlCenter.frost.inset.value_or(0)),
+                    center->popupWindow(Panel::ControlCenter)->surface()->glass().auraInset);
     // Active pills & toggles wear the system accent colour, matching native glass with rim border.
     EXPECT_EQ(ui::Theme::current().highlight, shell::panel::moduleOnColor(view->bluetoothCard()));
     EXPECT_EQ(ui::Theme::current().highlight, shell::panel::moduleOnColor(view->doNotDisturbCard()));
@@ -2267,4 +2281,205 @@ TEST_F(ControlCenterTest, ControlCenterDesignSwitchesLiveBetweenMacOSAndCutefish
     frames(std::chrono::milliseconds(400));
     EXPECT_EQ(nullptr, pager->detailPage());
     EXPECT_TRUE(center->isOpen(Panel::ControlCenter));
+
+    // Closing uses the macOS disappear spring before tearing down the window.
+    center->closePanels();
+    EXPECT_FALSE(center->isOpen(Panel::ControlCenter));
+    frames(std::chrono::milliseconds(64));
+    frames(std::chrono::milliseconds(220));
+    test::runFor(std::chrono::milliseconds(5));
+}
+
+TEST_F(ControlCenterTest, EditableControlsAddRemoveReorderAndCaptureActions)
+{
+    services->editable = true;
+    services->customOrder = {
+            "wifi",          "media",      "ethernet", "bluetooth",    "dark_mode",  "do_not_disturb",
+            "camera",        "microphone", "screenshot", "screen_record", "brightness", "sound",
+    };
+
+    center->openPanel(Panel::ControlCenter, bar.get(), item(178));
+    frame();
+    ASSERT_TRUE(center->isOpen(Panel::ControlCenter));
+    shell::ControlCenterView *view = center->controlCenterView();
+    ASSERT_NE(nullptr, view->editButton());
+    EXPECT_TRUE(view->editButton()->isVisible());
+    EXPECT_TRUE(view->screenshotCard()->isVisible());
+    EXPECT_TRUE(view->screenRecordCard()->isVisible());
+    EXPECT_EQ(shell::CardItem::Shape::Pill, view->screenshotCard()->shape());
+    EXPECT_EQ(shell::CardItem::Shape::Pill, view->screenRecordCard()->shape());
+    EXPECT_FALSE(view->isEditing());
+
+    // Clicking Screenshot closes Control Center and invokes startScreenshot().
+    EXPECT_FALSE(center->popupWindow(Panel::ControlCenter)->surface()->backgroundBlurItems().back().joinAura);
+    clickView(Panel::ControlCenter, view->screenshotCard());
+    test::runFor(std::chrono::milliseconds(5));
+    EXPECT_FALSE(center->isOpen(Panel::ControlCenter));
+    EXPECT_EQ(1, services->screenshots);
+
+    // Reopen and enter Edit Mode via the Edit Controls pill (smooth animated transition).
+    center->openPanel(Panel::ControlCenter, bar.get(), item(178));
+    frame();
+    view = center->controlCenterView();
+    const double collapsedWidth = view->editButton()->geometry().width;
+    clickView(Panel::ControlCenter, view->editButton());
+    frames(std::chrono::milliseconds(100));
+    EXPECT_TRUE(view->isEditing());
+    EXPECT_GT(view->editProgress(), 0.0);
+    EXPECT_LT(view->editProgress(), 1.0);
+    frames(std::chrono::milliseconds(200));
+    EXPECT_DOUBLE_EQ(1.0, view->editProgress());
+    EXPECT_LT(view->editButton()->geometry().width, collapsedWidth);
+
+    // Every icon control is resizable between Circle and Pill via its resize handle.
+    ui::View *resizeWifi = view->resizeButtonFor("wifi");
+    ASSERT_NE(nullptr, resizeWifi);
+    EXPECT_TRUE(resizeWifi->isVisible());
+    EXPECT_EQ(shell::CardItem::Shape::Pill, view->wirelessCard()->shape());
+    clickView(Panel::ControlCenter, resizeWifi);
+    frames(std::chrono::milliseconds(260));
+    EXPECT_EQ(shell::CardItem::Shape::Circle, view->wirelessCard()->shape());
+    EXPECT_EQ("circle", services->customShapes["wifi"]);
+
+    ui::View *resizeDark = view->resizeButtonFor("dark_mode");
+    ASSERT_NE(nullptr, resizeDark);
+    EXPECT_TRUE(resizeDark->isVisible());
+    EXPECT_EQ(shell::CardItem::Shape::Circle, view->darkModeCard()->shape());
+    clickView(Panel::ControlCenter, resizeDark);
+    frames(std::chrono::milliseconds(260));
+    EXPECT_EQ(shell::CardItem::Shape::Pill, view->darkModeCard()->shape());
+    EXPECT_EQ("pill", services->customShapes["dark_mode"]);
+
+    // Restore Wi-Fi to Pill and Dark Mode to Circle for layout assertions below.
+    clickView(Panel::ControlCenter, view->resizeButtonFor("wifi"));
+    clickView(Panel::ControlCenter, view->resizeButtonFor("dark_mode"));
+    frames(std::chrono::milliseconds(260));
+
+    // Pressing Screen Record in Edit Mode does NOT trigger capture; remove badge animates removal.
+    clickView(Panel::ControlCenter, view->screenRecordCard());
+    frame();
+    EXPECT_EQ(0, services->recordingToggles);
+    EXPECT_TRUE(center->isOpen(Panel::ControlCenter));
+
+    ui::View *removeRecord = view->removeButtonFor("screen_record");
+    ASSERT_NE(nullptr, removeRecord);
+    EXPECT_TRUE(removeRecord->isVisible());
+    clickView(Panel::ControlCenter, removeRecord);
+    frames(std::chrono::milliseconds(100));
+    EXPECT_LT(view->screenRecordCard()->opacity(), 1.0);
+    EXPECT_GT(view->screenRecordCard()->opacity(), 0.0);
+    frames(std::chrono::milliseconds(200));
+    EXPECT_FALSE(view->screenRecordCard()->isVisible());
+    ASSERT_TRUE(services->customOrder.has_value());
+    EXPECT_EQ(services->customOrder->end(),
+              std::find(services->customOrder->begin(), services->customOrder->end(), "screen_record"));
+
+    // Media tile is movable anywhere via live cursor dragging.
+    const base::PointF mediaStart = centre(Panel::ControlCenter, view->media());
+    const base::PointF wifiSlot = centre(Panel::ControlCenter, view->wirelessCard());
+    press(mediaStart.x(), mediaStart.y());
+    move(mediaStart.x() - 12, mediaStart.y());
+    EXPECT_LT(view->media()->geometry().x, 152);
+    move(wifiSlot.x(), wifiSlot.y());
+    release();
+    frames(std::chrono::milliseconds(260));
+    EXPECT_EQ(0, view->media()->geometry().x);
+
+    // Drag-reordering Screenshot onto Dark Mode swaps their positions cleanly.
+    const base::PointF dragStart = centre(Panel::ControlCenter, view->screenshotCard());
+    const base::PointF dragTarget = centre(Panel::ControlCenter, view->darkModeCard());
+    press(dragStart.x(), dragStart.y());
+    move(dragTarget.x(), dragTarget.y());
+    release();
+    frames(std::chrono::milliseconds(260));
+    EXPECT_EQ(152, view->screenshotCard()->geometry().y);
+    EXPECT_LT(view->screenshotCard()->geometry().x, view->doNotDisturbCard()->geometry().x);
+    EXPECT_GT(view->darkModeCard()->geometry().y, 152);
+
+    // Add Screen Record back from the Add Controls tray with smooth insert animation.
+    ui::View *addRecord = view->addRowFor("screen_record");
+    ASSERT_NE(nullptr, addRecord);
+    clickView(Panel::ControlCenter, addRecord);
+    frames(std::chrono::milliseconds(100));
+    EXPECT_TRUE(view->screenRecordCard()->isVisible());
+    EXPECT_GT(view->screenRecordCard()->opacity(), 0.0);
+    EXPECT_LT(view->screenRecordCard()->opacity(), 1.0);
+    frames(std::chrono::milliseconds(200));
+    EXPECT_DOUBLE_EQ(1.0, view->screenRecordCard()->opacity());
+
+    // Escape exits Edit Mode smoothly without closing Control Center.
+    key(KEY_ESC);
+    test::runFor(std::chrono::milliseconds(5));
+    frames(std::chrono::milliseconds(280));
+    EXPECT_FALSE(view->isEditing());
+    EXPECT_DOUBLE_EQ(0.0, view->editProgress());
+    EXPECT_TRUE(center->isOpen(Panel::ControlCenter));
+
+    // Clicking Screen Record outside Edit Mode closes Control Center and invokes toggleScreenRecording().
+    clickView(Panel::ControlCenter, view->screenRecordCard());
+    test::runFor(std::chrono::milliseconds(5));
+    EXPECT_FALSE(center->isOpen(Panel::ControlCenter));
+    EXPECT_EQ(1, services->recordingToggles);
+    EXPECT_TRUE(services->recording);
+}
+
+TEST_F(ControlCenterTest, EditableDragMovesIntoEmptyCellsAcrossSlidersAndReleasesOnLeave)
+{
+    services->editable = true;
+    services->customOrder = {"wifi",     "media",      "bluetooth",  "screenshot",    "camera",
+                             "dark_mode", "microphone", "screen_record", "brightness", "sound",
+                             "do_not_disturb"};
+    services->customShapes["dark_mode"] = "pill";
+    services->customShapes["screenshot"] = "circle";
+    services->customShapes["screen_record"] = "circle";
+    center->openPanel(Panel::ControlCenter, bar.get(), item(178));
+    frame();
+
+    shell::ControlCenterView *view = center->controlCenterView();
+    ASSERT_NE(nullptr, view);
+    ASSERT_TRUE(view->isSeparate());
+    clickView(Panel::ControlCenter, view->editButton());
+    frames(std::chrono::milliseconds(260));
+    ASSERT_TRUE(view->isEditing());
+
+    // Drag Do Not Disturb (currently below Sound) into the empty [4,3] cell beside Screen Record above Display.
+    const double cellStep = shell::panel::kModuleCell + shell::panel::kModuleGap;
+    const base::PointF dndStart = centre(Panel::ControlCenter, view->doNotDisturbCard());
+    const base::PointF recSlot = centre(Panel::ControlCenter, view->screenRecordCard());
+    press(dndStart.x(), dndStart.y());
+    move(recSlot.x() + cellStep, recSlot.y());
+    release();
+    frames(std::chrono::milliseconds(260));
+    EXPECT_LT(view->doNotDisturbCard()->geometry().y, view->brightnessSlider()->geometry().y);
+    EXPECT_DOUBLE_EQ(view->screenRecordCard()->geometry().y, view->doNotDisturbCard()->geometry().y);
+
+    // Dragging a 2x1 pill (Dark Mode at col 2..3) leftwards onto a 1x1 circle (Camera at col 1) moves Dark Mode left.
+    const double beforeDarkX = view->darkModeCard()->geometry().x;
+    const base::PointF darkStart = centre(Panel::ControlCenter, view->darkModeCard());
+    const base::PointF camSlot = centre(Panel::ControlCenter, view->cameraCard());
+    press(darkStart.x(), darkStart.y());
+    move(camSlot.x(), camSlot.y());
+    release();
+    frames(std::chrono::milliseconds(260));
+    EXPECT_LT(view->darkModeCard()->geometry().x, beforeDarkX);
+
+    // Pointer leaving the window during an active drag cleanly releases the card without leaving it stuck,
+    // and the dragged card's backdrop glass moves in lockstep with the icon while dragged.
+    const base::PointF camStart = centre(Panel::ControlCenter, view->cameraCard());
+    const ui::RectF camRest = view->cameraCard()->geometry();
+    press(camStart.x(), camStart.y());
+    move(camStart.x() - 18, camStart.y() + 18);
+    frame();
+    EXPECT_DOUBLE_EQ(1.04, view->cameraCard()->transform().scale);
+    const ui::PointF dragGlassOrigin = view->cameraCard()->mapToWindow({0, 0});
+    const auto &dragBlurItems = center->popupWindow(Panel::ControlCenter)->surface()->backgroundBlurItems();
+    const bool hasMovedGlass = std::any_of(dragBlurItems.begin(), dragBlurItems.end(), [&](const render::BackdropItem &item) {
+        return std::abs(item.rect.x() - dragGlassOrigin.x) < 1.0 && std::abs(item.rect.y() - dragGlassOrigin.y) < 1.0;
+    });
+    EXPECT_TRUE(hasMovedGlass);
+    center->popupWindow(Panel::ControlCenter)->window()->pointerLeave();
+    frames(std::chrono::milliseconds(260));
+    EXPECT_DOUBLE_EQ(1.0, view->cameraCard()->transform().scale);
+    EXPECT_DOUBLE_EQ(camRest.x, view->cameraCard()->geometry().x);
+    EXPECT_DOUBLE_EQ(camRest.y, view->cameraCard()->geometry().y);
 }

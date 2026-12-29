@@ -675,6 +675,7 @@ void EglRenderer::drawBackgroundBlurItems(const base::Rect &bounds, const std::v
         scaled.opacity = item.opacity;
         scaled.circular = item.circular;
         scaled.cornerContinuity = item.cornerContinuity;
+        scaled.joinAura = item.joinAura;
         scaled.glass = item.glass;
         if (!item.clip.isEmpty())
             scaled.clip = base::RectF((item.clip.topLeft() + snap) * scale, item.clip.size() * scale);

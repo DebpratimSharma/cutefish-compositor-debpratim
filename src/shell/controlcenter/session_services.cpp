@@ -111,6 +111,7 @@ public:
         m_subscriptions.push_back(m_menuBar.battery().changed.connect(notify));
         m_subscriptions.push_back(m_menuBar.powerProfiles().profilesChanged.connect(notify));
         m_subscriptions.push_back(m_menuBar.powerProfiles().activeProfileChanged.connect(notify));
+        m_subscriptions.push_back(m_menuBar.controlCenterControlsChanged.connect(notify));
         if (display::DisplayManager *displays = m_shell->displayManager())
             m_subscriptions.push_back(displays->displaysChanged.connect([this](uint64_t, uint64_t) { scheduleChanged(); }));
 
@@ -519,6 +520,42 @@ public:
     void openSettings(const std::vector<std::string> &arguments) override
     {
         m_shell->openSettings(arguments);
+    }
+
+    bool isScreenRecording() const override
+    {
+        return screenRecordingSource && screenRecordingSource();
+    }
+
+    void startScreenshot() override
+    {
+        if (onScreenshot)
+            onScreenshot();
+    }
+
+    void toggleScreenRecording() override
+    {
+        if (onToggleScreenRecording)
+            onToggleScreenRecording();
+    }
+
+    bool supportsControlEditing() const override { return true; }
+
+    std::vector<std::string> controlOrder() const override { return m_menuBar.controlCenterControls(); }
+
+    void setControlOrder(const std::vector<std::string> &controls) override
+    {
+        m_menuBar.setControlCenterControls(controls);
+    }
+
+    std::string controlShape(const std::string &id) const override
+    {
+        return m_menuBar.controlCenterShape(id);
+    }
+
+    void setControlShape(const std::string &id, const std::string &shape) override
+    {
+        m_menuBar.setControlCenterShape(id, shape);
     }
 
 private:

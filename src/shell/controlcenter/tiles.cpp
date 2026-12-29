@@ -292,8 +292,8 @@ void CardItem::layoutModule()
     m_status->setColor(panel::secondaryTextColor(this));
     // The text runs from just past the disc up to the chevron's glyph, which
     // is narrower than its box.
-    const double right = geometry().width - (m_hasDetail ? kModuleChevronInset + chevron - 3 : kModulePlateGap);
-    const double x = plate.x + plate.width + kModuleTextGap;
+    const double right = geometry().width - (m_hasDetail ? kModuleChevronInset + chevron - 3 : 6);
+    const double x = plate.x + plate.width + (m_hasDetail ? kModuleTextGap : 5);
     const double width = std::max(0.0, right - x);
     const double titleHeight = m_title->heightForWidth(width);
     const double statusHeight = m_status->isVisible() ? m_status->heightForWidth(width) : 0;

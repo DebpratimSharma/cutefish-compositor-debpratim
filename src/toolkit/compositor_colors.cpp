@@ -27,7 +27,7 @@ void addCompositorColors(ui::ColorMixer &mixer, const ui::Theme &theme)
     mixer[CompositorColor::LevelTrackBackground] = kBlack.withAlpha(dark ? 0.2 : 0.04);
     mixer[CompositorColor::LevelTrackOutline] = kBlack.withAlpha(dark ? 0.3 : 0.08);
     mixer[CompositorColor::LevelTrackFill] = dark ? ui::Color::rgb(0x6C6C72) : kWhite;
-    mixer[CompositorColor::LevelTrackKnob] = dark ? ui::Color::rgb(0x7C7C82) : kWhite;
+    mixer[CompositorColor::LevelTrackKnob] = theme.highlight;
     mixer[CompositorColor::LevelTrackKnobShadow] = kBlack.withAlpha(dark ? 0.35 : 0.18);
     mixer[CompositorColor::LevelTrackSunkenBackground] = kBlack.withAlpha(dark ? 0.3 : 0.08);
     mixer[CompositorColor::LevelTrackSunkenOutline] = kBlack.withAlpha(dark ? 0.4 : 0.1);

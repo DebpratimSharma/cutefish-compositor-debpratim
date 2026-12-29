@@ -739,6 +739,8 @@ void BackdropFilter::draw(Renderer &renderer, const base::RectF &exactLens, int 
             for (const BackdropItem &item : items) {
                 if (auraCount >= 24)
                     break;
+                if (!item.joinAura)
+                    continue;
                 const float opacity =
                         std::clamp(item.opacity, 0.0f, 1.0f) * std::clamp(glass.auraOpacity, 0.0f, 1.0f);
                 if (opacity <= 0.001f || item.rect.isEmpty())
