@@ -30,7 +30,10 @@ public:
     DockPreview(DockWindow *dock, Shell *shell, DockTooltip *tooltip);
     ~DockPreview();
 
+    enum class SelectAction { Activate, Minimize, Close };
+
     bool arm(const std::string &appId, int center, int side);
+    void showNow(const std::string &appId, int center, int side);
     bool leave();
     void hide();
     bool isShown() const;
@@ -43,8 +46,9 @@ private:
     class Strip;
 
     void present();
+    void refreshStates();
     void deferPage(int nextPage);
-    void select(uint64_t target, bool close);
+    void select(uint64_t target, SelectAction action);
     void applyBounds(const ui::RectF &bounds, double contentOpacity);
 
     DockWindow *m_dock;
@@ -63,6 +67,8 @@ private:
     base::Timer m_actionTimer;
     base::Subscription m_removed;
     base::Subscription m_added;
+    base::Subscription m_changed;
+    base::Subscription m_activeChanged;
     base::Subscription m_outputs;
     std::unique_ptr<ui::Window> m_popup;
     std::unique_ptr<Animator> m_animator;

@@ -135,8 +135,6 @@ void DockTooltip::showAbove(const std::string &text, const base::PointF &top)
 void DockTooltip::place(const std::string &text, const base::PointF &target, double farSide,
                         const ui::PointF &offset, bool across, bool contained)
 {
-    const std::string previousText = m_text;
-    const bool wasShown = isShown();
     m_text = text;
     if (text.empty()) {
         hide();
@@ -187,7 +185,6 @@ void DockTooltip::place(const std::string &text, const base::PointF &target, dou
     m_across = across;
     m_bubbleTarget = {target.x() + offset.x, target.y() + offset.y};
     m_textSize = textSize;
-    m_arrowLength = across ? 0.0 : bubble.arrowLength;
 
     m_fromPreview = false;
     bool animate = false;
@@ -199,8 +196,6 @@ void DockTooltip::place(const std::string &text, const base::PointF &target, dou
     } else {
         m_fromBounds = targetBounds;
     }
-    (void)previousText;
-    (void)wasShown;
     m_targetBounds = targetBounds;
 
     ui::PopupPlacement placement;

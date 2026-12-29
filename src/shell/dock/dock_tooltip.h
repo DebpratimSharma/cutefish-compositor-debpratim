@@ -54,6 +54,8 @@ private:
     std::unique_ptr<ui::Window> m_window;
     std::unique_ptr<Animator> m_animator;
     ui::Label *m_label = nullptr;
+    // Measures at the dock window's scale: hinted text is wider at 1.5 than at
+    // 1.
     ui::Label *m_measure = nullptr;
     std::string m_text;
     ui::RectF m_currentBounds;
@@ -64,7 +66,6 @@ private:
     bool m_fromPreview = false;
     ui::PointF m_bubbleTarget;
     ui::SizeF m_textSize;
-    double m_arrowLength = 0;
 };
 
 } // namespace cutefish::shell

@@ -46,21 +46,30 @@ using namespace std::chrono_literals;
 
 namespace {
 
-constexpr int kDefaultWidth = 240;
+constexpr int kDefaultWidth = 248;
+constexpr int kMinTileWidth = 172;
 constexpr int kPad = 12;
-constexpr int kGap = 12;
+constexpr int kGap = 10;
 constexpr int kHeader = 28;
-constexpr int kCaption = 24;
+constexpr int kCardPad = 8;
+constexpr int kCardHeader = 30;
 constexpr int kFooter = 32;
 constexpr int kRadius = 20;
-constexpr int kCloseOffset = 16;
+constexpr int kCardRadius = 14;
+constexpr int kThumbRadius = 8;
+constexpr double kButtonRadius = 6.5;
+constexpr double kCloseOffsetX = 16.0;
+constexpr double kMinimizeOffsetX = 35.0;
+constexpr double kButtonsOffsetY = 15.0;
+constexpr double kButtonHitRadius = 9.5;
+constexpr double kPillHeight = 20.0;
 constexpr int kDockGap = 8;
 constexpr int kPage = 6;
 constexpr int kDelayMs = 280;
 constexpr int kLeaveMs = 320;
 constexpr double kTransitionMs = 200;
 
-enum class Action { None, Activate, Close, Prev, Next };
+enum class Action { None, Activate, Minimize, Close, Prev, Next };
 
 struct Hit {
     Action action = Action::None;
@@ -143,7 +152,7 @@ ui::Image toUiImage(const ui::Bitmap &bitmap)
 }
 
 bool computeLayout(Grid &g, int width, int total, int page, DockSettings::Direction edge,
-                   const base::Rect &work, int center, int side, bool captions,
+                   const base::Rect &work, int center, int side,
                    const std::vector<base::Size> &sizes)
 {
     g = Grid {};
@@ -154,16 +163,17 @@ bool computeLayout(Grid &g, int width, int total, int page, DockSettings::Direct
             : edge == DockSettings::Left ? work.x() + work.width() - side - kDockGap
                                          : side - kDockGap - work.x();
     const int maxh = (bottom ? side - kDockGap - work.y() : work.height()) - kHeader;
-    const int label = captions ? kCaption : 0;
     int footer = 0;
     int tw = 0;
     int th = 0;
     int capacity = 0;
     for (;;) {
-        tw = std::min(width, std::min(maxw - kPad * 2, (maxh - kPad * 2 - label - footer) * 8 / 5));
-        if (tw < 96)
+        tw = std::min(width, std::min(maxw - kPad * 2,
+                                      (maxh - kPad * 2 - footer - kCardHeader - kCardPad) * 8 / 5
+                                              + kCardPad * 2));
+        if (tw < 120)
             return false;
-        th = tw * 5 / 8 + label;
+        th = std::max(60, (tw - kCardPad * 2) * 5 / 8) + kCardHeader + kCardPad;
         const int room = bottom ? maxw : maxh - footer;
         capacity = std::min(kPage, (room - kPad * 2 + kGap) / ((bottom ? tw : th) + kGap));
         if (total <= capacity || footer)
@@ -184,14 +194,17 @@ bool computeLayout(Grid &g, int width, int total, int page, DockSettings::Direct
     for (int i = 0; i < g.count; ++i)
         spans[size_t(i)] = bottom ? tw : th;
     if (!sizes.empty() && !footer) {
+        const int maxImgW = std::max(96, tw - kCardPad * 2);
+        const int maxImgH = std::max(60, th - kCardHeader - kCardPad);
+        const int minW = std::min(kMinTileWidth, tw);
         int cross = 0;
         int length = (slots - 1) * kGap;
         for (int i = 0; i < slots; ++i) {
-            base::Rect image(0, 0, tw, th - label);
+            base::Rect image(0, 0, maxImgW, maxImgH);
             if (i < int(sizes.size()) && sizes[size_t(i)].width() > 0 && sizes[size_t(i)].height() > 0)
                 image = fitRect(image, sizes[size_t(i)].width(), sizes[size_t(i)].height());
-            const int w = std::max(96, image.width());
-            const int h = std::max(60, image.height()) + label;
+            const int w = std::max(minW, image.width() + kCardPad * 2);
+            const int h = std::max(60, image.height()) + kCardHeader + kCardPad;
             spans[size_t(i)] = bottom ? w : h;
             cross = std::max(cross, bottom ? h : w);
             length += spans[size_t(i)];
@@ -211,7 +224,9 @@ bool computeLayout(Grid &g, int width, int total, int page, DockSettings::Direct
                               bottom ? spans[size_t(i)] : pw - 2 * kPad,
                               bottom ? ph - kHeader - 2 * kPad - footer : spans[size_t(i)]);
         g.tile[size_t(i)] = tile;
-        g.image[size_t(i)] = base::Rect(tile.x(), tile.y(), tile.width(), tile.height() - label);
+        g.image[size_t(i)] = base::Rect(tile.x() + kCardPad, tile.y() + kCardHeader,
+                                        std::max(1, tile.width() - kCardPad * 2),
+                                        std::max(1, tile.height() - kCardHeader - kCardPad));
         pos += spans[size_t(i)] + kGap;
     }
     return true;
@@ -223,10 +238,15 @@ Hit hitTest(const Grid &g, double x, double y)
         const base::Rect &r = g.tile[size_t(i)];
         if (x < r.x() || x >= r.x() + r.width() || y < r.y() || y >= r.y() + r.height())
             continue;
-        const base::Rect &img = g.image[size_t(i)];
-        const double u = x - img.x() - kCloseOffset;
-        const double v = y - img.y() - kCloseOffset;
-        return {u * u + v * v <= 13 * 13 ? Action::Close : Action::Activate, i};
+        const double cu = x - (r.x() + kCloseOffsetX);
+        const double cv = y - (r.y() + kButtonsOffsetY);
+        if (cu * cu + cv * cv <= kButtonHitRadius * kButtonHitRadius)
+            return {Action::Close, i};
+        const double mu = x - (r.x() + kMinimizeOffsetX);
+        const double mv = y - (r.y() + kButtonsOffsetY);
+        if (mu * mu + mv * mv <= kButtonHitRadius * kButtonHitRadius)
+            return {Action::Minimize, i};
+        return {Action::Activate, i};
     }
     if (g.total > g.capacity && y >= g.popup.height() - 36 && y < g.popup.height() - 4) {
         const double dx = x - g.popup.width() / 2.0;
@@ -244,7 +264,7 @@ class DockPreview::Strip final : public ui::View
 {
 public:
     Strip(DockPreview *owner, const Grid &grid, const std::vector<DockModel::WindowInfo> &list,
-          const DockItem &app, bool captions)
+          const DockItem &app)
         : m_owner(owner)
         , m_grid(grid)
     {
@@ -261,15 +281,26 @@ public:
         m_items.reserve(size_t(m_grid.count));
         for (int i = 0; i < m_grid.count; ++i) {
             const DockModel::WindowInfo &info = list[size_t(m_grid.first + i)];
-            Item &item = m_items.emplace_back(Item {info.id, info.active, ui::Image {}});
+            Item &item = m_items.emplace_back(Item {info.id, info.active, info.minimized, ui::Image {}});
             if (const ui::Bitmap *saved = m_owner->m_shell->taskWindows().minimizedSnapshot(info.id))
                 item.image = toUiImage(*saved);
             fitImage(i);
             const ui::RectF r = toRectF(m_grid.tile[size_t(i)]);
-            if (captions) {
-                addCaption(info.title,
-                           {r.x + 4, r.bottom() - double(kCaption) + 3, r.width - 8, double(kCaption)});
-            }
+            const double buttonsEnd = r.x + kMinimizeOffsetX + kButtonRadius + 8.0;
+            const double avail = std::max(28.0, r.right() - kCardPad - buttonsEnd);
+            auto *label = addChild<ui::Label>(info.title);
+            label->setElide(ui::Label::Elide::Middle);
+            label->setFontSize(11.5);
+            label->setWeight(500);
+            label->setTextAlignment(ui::Label::TextAlignment::Center);
+            label->setVerticallyCentered(true);
+            const double natural = std::ceil(label->sizeHint().width) + 16.0;
+            const double pillW = std::clamp(natural, std::min(52.0, avail), avail);
+            const ui::RectF pill {r.right() - kCardPad - pillW, r.y + (kCardHeader - kPillHeight) * 0.5,
+                                  pillW, kPillHeight};
+            m_pillRects[size_t(i)] = pill;
+            label->setGeometry({pill.x + 8.0, pill.y, std::max(1.0, pill.width - 16.0), pill.height});
+            m_contentViews.push_back(label);
         }
         if (m_grid.total > m_grid.capacity) {
             addCaption(std::to_string(m_grid.first / m_grid.capacity + 1) + " / "
@@ -291,6 +322,34 @@ public:
         for (ui::View *view : m_contentViews)
             view->setOpacity(opacity);
         requestPaint();
+    }
+
+    void updateStates(const std::vector<DockModel::WindowInfo> &list)
+    {
+        bool dirty = false;
+        for (int i = 0; i < m_grid.count; ++i) {
+            Item &item = m_items[size_t(i)];
+            const auto it = std::find_if(list.begin(), list.end(),
+                                         [&](const DockModel::WindowInfo &info) { return info.id == item.id; });
+            if (it == list.end())
+                continue;
+            if (item.active != it->active) {
+                item.active = it->active;
+                dirty = true;
+            }
+            if (item.minimized != it->minimized) {
+                item.minimized = it->minimized;
+                if (item.minimized && item.image.isNull()) {
+                    if (const ui::Bitmap *saved = m_owner->m_shell->taskWindows().minimizedSnapshot(item.id)) {
+                        item.image = toUiImage(*saved);
+                        fitImage(i);
+                    }
+                }
+                dirty = true;
+            }
+        }
+        if (dirty)
+            requestPaint();
     }
 
     bool acceptsPointer() const override { return true; }
@@ -335,8 +394,15 @@ protected:
             m_owner->deferPage(m_owner->m_page + (hit.action == Action::Prev ? -1 : 1));
             return;
         }
-        if (hit.index >= 0 && hit.index < int(m_items.size()))
-            m_owner->select(m_items[size_t(hit.index)].id, hit.action == Action::Close);
+        if (hit.index >= 0 && hit.index < int(m_items.size())) {
+            const Item &item = m_items[size_t(hit.index)];
+            SelectAction action = SelectAction::Activate;
+            if (hit.action == Action::Close)
+                action = SelectAction::Close;
+            else if (hit.action == Action::Minimize && !item.minimized)
+                action = SelectAction::Minimize;
+            m_owner->select(item.id, action);
+        }
     }
 
     void paint(ui::Painter &p) override
@@ -345,49 +411,86 @@ protected:
         const ui::Color transparent = ui::Color::fromArgb(0);
         const ui::RectF outer = localRect();
         const double radius = std::min(double(kRadius), std::min(outer.width, outer.height) / 2.0);
-        p.drawSmoothRectangle(outer, radius, t.background.withAlpha(0.46), 1,
-                              t.text.withAlpha(0.14));
+        p.drawRoundedRect(outer, {radius, 0, ui::Corners::Continuous}, t.background.withAlpha(0.46), 1,
+                          t.text.withAlpha(0.14));
         if (m_contentOpacity <= 0.01)
             return;
         p.save();
         p.multiplyOpacity(m_contentOpacity);
         for (int i = 0; i < m_grid.count; ++i) {
             const Item &item = m_items[size_t(i)];
-            const base::Rect &r = m_grid.image[size_t(i)];
+            const ui::RectF tile = toRectF(m_grid.tile[size_t(i)]);
+            const ui::RectF target = toRectF(m_grid.image[size_t(i)]);
             const bool hover = i == m_hot.index;
+
+            const ui::Color cardFill = hover       ? t.highlight.withAlpha(0.14)
+                    : item.active                  ? t.highlight.withAlpha(0.07)
+                                                   : t.text.withAlpha(0.055);
+            const ui::Color cardBorder = hover     ? t.highlight.withAlpha(0.95)
+                    : item.active                  ? t.highlight.withAlpha(0.50)
+                                                   : t.text.withAlpha(0.10);
+            const double borderWidth = hover ? 1.5 : (item.active ? 1.2 : 1.0);
+            if (hover) {
+                p.drawOuterShadow(tile, kCardRadius, ui::Corners::Continuous, 6,
+                                  ui::Color::fromArgb(0x28000000), {0, 2});
+            }
+            p.drawRoundedRect(tile, {double(kCardRadius), 0, ui::Corners::Continuous}, cardFill,
+                              borderWidth, cardBorder);
+
+            // Card header action buttons (Close + Minimize/Restore)
+            const double by = tile.y + kButtonsOffsetY;
+            const double cx = tile.x + kCloseOffsetX;
+            const double mx = tile.x + kMinimizeOffsetX;
+            const double d = kButtonRadius * 2.0;
+            if (hover) {
+                const ui::Color closeColor = ui::Color::rgb(m_hot.action == Action::Close ? 0xe33340 : 0xff5f57);
+                p.drawRoundedRect({cx - kButtonRadius, by - kButtonRadius, d, d},
+                                  {kButtonRadius, 0, ui::Corners::Circular}, closeColor);
+                for (double sign : {-1.0, 1.0}) {
+                    p.drawLine({cx - 2.6, by - 2.6 * sign}, {cx + 2.6, by + 2.6 * sign},
+                               ui::Color::rgb(0xffffff), 1.4 * p.scale());
+                }
+
+                const ui::Color minColor = item.minimized
+                        ? ui::Color::rgb(m_hot.action == Action::Minimize ? 0x21a836 : 0x28c840)
+                        : ui::Color::rgb(m_hot.action == Action::Minimize ? 0xe09f1f : 0xfebc2e);
+                p.drawRoundedRect({mx - kButtonRadius, by - kButtonRadius, d, d},
+                                  {kButtonRadius, 0, ui::Corners::Circular}, minColor);
+                p.drawLine({mx - 3.0, by}, {mx + 3.0, by}, ui::Color::rgb(0x3a2800), 1.5 * p.scale());
+                if (item.minimized)
+                    p.drawLine({mx, by - 3.0}, {mx, by + 3.0}, ui::Color::rgb(0x0b3a12), 1.5 * p.scale());
+            } else {
+                const ui::Color mutedFill = t.text.withAlpha(0.14);
+                const ui::Color mutedBorder = t.text.withAlpha(0.10);
+                p.drawRoundedRect({cx - kButtonRadius, by - kButtonRadius, d, d},
+                                  {kButtonRadius, 0, ui::Corners::Circular}, mutedFill, 1, mutedBorder);
+                p.drawRoundedRect({mx - kButtonRadius, by - kButtonRadius, d, d},
+                                  {kButtonRadius, 0, ui::Corners::Circular}, mutedFill, 1, mutedBorder);
+            }
+
+            // Card title pill
+            const ui::RectF &pill = m_pillRects[size_t(i)];
+            const ui::Color pillFill = hover       ? t.highlight.withAlpha(0.24)
+                    : item.active                  ? t.highlight.withAlpha(0.14)
+                                                   : t.text.withAlpha(0.08);
+            const ui::Color pillBorder = hover     ? t.highlight.withAlpha(0.42)
+                    : item.active                  ? t.highlight.withAlpha(0.24)
+                                                   : t.text.withAlpha(0.12);
+            p.drawRoundedRect(pill, {kPillHeight * 0.5, 0, ui::Corners::Circular}, pillFill, 1, pillBorder);
+
+            // Thumbnail directly inside the unified card (no inner border)
             if (!item.image.isNull()) {
-                const ui::RectF target = toRectF(r);
-                p.drawShadow(target, 10, 3, ui::Color::fromArgb(0x25000000), {0, 1});
                 p.save();
-                p.clipRoundedRect(target, 10, ui::Corners::Continuous);
+                p.clipRoundedRect(target, kThumbRadius, ui::Corners::Continuous);
                 p.drawImage(item.image, target);
                 p.restore();
-                p.drawSmoothRectangle(target, 10, transparent, 1, t.text.withAlpha(0.12));
             } else {
-                const double x = r.x() + r.width() * 0.5;
-                const double y = r.y() + r.height() * 0.5;
-                p.drawSmoothRectangle(toRectF(r), 10, t.text.withAlpha(0.045));
+                const double x = target.x + target.width * 0.5;
+                const double y = target.y + target.height * 0.5;
+                p.fillRoundedRect(target, kThumbRadius, t.text.withAlpha(0.04), ui::Corners::Continuous);
                 p.drawSmoothRectangle({x - 19, y - 14, 38, 28}, 6, transparent, 2,
-                                      t.text.withAlpha(0.32));
-                p.drawSmoothRectangle({x - 18, y - 7, 36, 2}, 1, t.text.withAlpha(0.32));
-            }
-            if (hover || item.active) {
-                const ui::RectF ring {double(r.x() - 3), double(r.y() - 3), double(r.width() + 6),
-                                      double(r.height() + 6)};
-                p.drawSmoothRectangle(ring, 13, transparent, hover ? 2 : 1,
-                                      t.highlight.withAlpha(hover ? 0.92 : 0.42));
-            }
-            if (hover) {
-                const double x = r.x() + kCloseOffset;
-                const double y = r.y() + kCloseOffset;
-                const ui::RectF plate {x - 9, y - 9, 18, 18};
-                p.drawShadow(plate, 9, 3, ui::Color::fromArgb(0x55000000), {0, 1});
-                p.drawRoundedRect(plate, {9},
-                                  ui::Color::rgb(m_hot.action == Action::Close ? 0xe33340 : 0xff535d));
-                for (double sign : {-1.0, 1.0}) {
-                    p.drawLine({x - 3.5, y - 3.5 * sign}, {x + 3.5, y + 3.5 * sign},
-                               ui::Color::rgb(0xffffff), 1.8 * p.scale());
-                }
+                                      t.text.withAlpha(0.28));
+                p.drawSmoothRectangle({x - 18, y - 7, 36, 2}, 1, t.text.withAlpha(0.28));
             }
         }
         if (m_grid.total > m_grid.capacity) {
@@ -411,6 +514,7 @@ private:
     struct Item {
         uint64_t id = 0;
         bool active = false;
+        bool minimized = false;
         ui::Image image;
     };
 
@@ -469,6 +573,7 @@ private:
 
     DockPreview *m_owner;
     Grid m_grid;
+    std::array<ui::RectF, kPage> m_pillRects {};
     std::vector<Item> m_items;
     std::vector<ui::View *> m_contentViews;
     double m_contentOpacity = 1.0;
@@ -592,6 +697,27 @@ bool DockPreview::arm(const std::string &appId, int center, int side)
     return false;
 }
 
+void DockPreview::showNow(const std::string &appId, int center, int side)
+{
+    if (m_dock->isDraggingIcon() || appId.empty()) {
+        hide();
+        return;
+    }
+    const DockModel &model = m_dock->dock().applications();
+    const int row = model.indexOf(appId);
+    if (row < 0 || model.at(row).windows.empty()) {
+        hide();
+        return;
+    }
+    m_dismissTimer.stop();
+    m_showTimer.stop();
+    m_key = appId;
+    m_center = center;
+    m_side = side;
+    m_page = 0;
+    present();
+}
+
 bool DockPreview::leave()
 {
     if (!m_popup) {
@@ -607,6 +733,8 @@ void DockPreview::hide()
 {
     m_removed.reset();
     m_added.reset();
+    m_changed.reset();
+    m_activeChanged.reset();
     m_outputs.reset();
     m_key.clear();
     m_page = 0;
@@ -623,18 +751,37 @@ void DockPreview::hide()
     m_showTimer.stop();
 }
 
-void DockPreview::select(uint64_t target, bool close)
+void DockPreview::select(uint64_t target, SelectAction action)
 {
-    m_actionTimer.onTimeout = [this, target, close] {
+    m_actionTimer.onTimeout = [this, target, action] {
         hide();
         if (!m_shell->taskWindows().window(target))
             return;
-        if (close)
+        switch (action) {
+        case SelectAction::Close:
             m_shell->taskWindows().close(target);
-        else
+            break;
+        case SelectAction::Minimize:
+            m_shell->taskWindows().minimize(target);
+            break;
+        case SelectAction::Activate:
             m_dock->dock().applications().activateWindow(target);
+            break;
+        }
     };
     m_actionTimer.start(0ms);
+}
+
+void DockPreview::refreshStates()
+{
+    if (!isShown() || !m_strip || m_key.empty())
+        return;
+    const DockModel &model = m_dock->dock().applications();
+    if (model.indexOf(m_key) < 0) {
+        hide();
+        return;
+    }
+    m_strip->updateStates(model.windows(m_key));
 }
 
 void DockPreview::deferPage(int nextPage)
@@ -686,9 +833,6 @@ void DockPreview::present()
     }
     const DockItem &app = model.at(row);
     const std::vector<DockModel::WindowInfo> list = model.windows(m_key);
-    const bool captions = std::any_of(list.begin(), list.end(), [&](const DockModel::WindowInfo &w) {
-        return !w.title.empty() && w.title != app.visibleName;
-    });
     const Shell::Output *output = m_dock->targetOutput();
     if (list.empty() || !output || m_dock->openMenu() || m_dock->isDraggingIcon()) {
         hide();
@@ -710,7 +854,7 @@ void DockPreview::present()
     Grid grid;
     if (!computeLayout(grid, kDefaultWidth, int(list.size()), m_page, m_dock->dock().settings().direction(),
                        {area.x() - parent.x(), area.y() - parent.y(), area.width(), area.height()},
-                       m_center, m_side, captions, sizes)) {
+                       m_center, m_side, sizes)) {
         hide();
         return;
     }
@@ -740,9 +884,16 @@ void DockPreview::present()
         const auto refresh = [this](uint64_t) { deferPage(m_page); };
         m_removed = m_shell->taskWindows().windowRemoved.connect(refresh);
         m_added = m_shell->taskWindows().windowAdded.connect(refresh);
+        m_changed = m_shell->taskWindows().windowChanged.connect([this](uint64_t, uint32_t changes) {
+            if (changes & kStateChange)
+                refreshStates();
+        });
+        m_activeChanged = m_shell->taskWindows().activeWindowChanged.connect([this](uint64_t) {
+            refreshStates();
+        });
         m_outputs = m_shell->outputsChanged.connect([this] { hide(); });
     }
-    auto strip = std::make_unique<Strip>(this, grid, list, app, captions);
+    auto strip = std::make_unique<Strip>(this, grid, list, app);
     m_strip = strip.get();
     m_popup->setContentView(std::move(strip));
     m_popup->resize({std::max(1.0, std::round(m_fromBounds.width)),

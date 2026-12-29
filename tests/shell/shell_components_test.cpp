@@ -12,6 +12,7 @@
 
 #include "base/file.h"
 #include "compositor/compositor.h"
+#include "compositor/menu_model.h"
 #include "compositor/output_scale.h"
 #include "compositor/surface.h"
 #include "dbus_test_client.h"
@@ -1997,11 +1998,11 @@ TEST_F(ShellComponentsTest, DockHoverShowsWindowPreviewsAndClicksActivateOrClose
     ASSERT_NE(nullptr, popupHost);
     const base::Rect b1 = popupHost->geometry();
     windows->requests.clear();
-    click(4, b1.x() + 12 + 80, b1.y() + 12 + 28 + 40, BTN_LEFT);
+    click(4, b1.x() + 12 + 80, b1.y() + 12 + 28 + 60, BTN_LEFT);
     ASSERT_TRUE(test::runUntil([&] { return !windows->requests.empty(); }));
     EXPECT_EQ("activate " + std::to_string(id1), windows->requests.back());
 
-    // Hover again and click the top-left close button (offset 16,16 inside tile 1 image).
+    // Hover again and click the top-left minimize button (offset 35,15 inside tile 1 header).
     move(5, c.x(), c.y());
     ASSERT_TRUE(test::runUntil([&] {
         frame();
@@ -2013,55 +2014,25 @@ TEST_F(ShellComponentsTest, DockHoverShowsWindowPreviewsAndClicksActivateOrClose
     ASSERT_NE(nullptr, popupHost);
     const base::Rect b2 = popupHost->geometry();
     windows->requests.clear();
-    click(6, b2.x() + 12 + 16, b2.y() + 12 + 28 + 16, BTN_LEFT);
+    click(6, b2.x() + 12 + 35, b2.y() + 12 + 28 + 15, BTN_LEFT);
     ASSERT_TRUE(test::runUntil([&] { return !windows->requests.empty(); }));
-    EXPECT_EQ("close " + std::to_string(id1), windows->requests.back());
-}
+    EXPECT_EQ("minimize " + std::to_string(id1), windows->requests.back());
 
-TEST_F(ShellComponentsTest, DockRightClickAddsNewWindowForMultiWindowAppsAndSkipsSingleWindowApps)
-{
-    applications->add("cutefish-terminal",
-                      "[Desktop Entry]\nType=Application\nName=Terminal\nIcon=utilities-terminal\n"
-                      "Exec=cutefish-terminal\n");
-    applications->add("single",
-                      "[Desktop Entry]\nType=Application\nName=Single\nIcon=applications-other\n"
-                      "Exec=single\n");
-    applications->scan();
-
-    shell::DockWindow *dock = openDock("[Dock]\nDirection=1\nIconSize=48\n");
-    ASSERT_NE(nullptr, dock);
-
-    shell::TaskWindow wTerm;
-    wTerm.appId = "cutefish-terminal";
-    wTerm.title = "Terminal";
-    wTerm.geometry = base::Rect(50, 50, 400, 300);
-    windows->add(wTerm);
-
-    shell::TaskWindow wSingle;
-    wSingle.appId = "single";
-    wSingle.title = "Single";
-    wSingle.geometry = base::Rect(100, 100, 400, 300);
-    windows->add(wSingle);
+    // Hover again and click the top-left close button (offset 16,15 inside tile 1 header).
+    move(7, c.x(), c.y());
     ASSERT_TRUE(test::runUntil([&] {
         frame();
-        return !dock->applicationPresentation()->isRunning();
+        ui::Window *p = dock->tooltip()->preview().window();
+        return p && !p->isHidden() && !dock->tooltip()->preview().isAnimating();
     }));
-
-    // Multi-window app ("cutefish-terminal") shows "New Window" (adds an item + separator),
-    // whereas SingleMainWindow=true app ("single") omits it despite its new-window action.
-    const base::PointF tc = centreOf(dock, dock->applicationIcon("cutefish-terminal"));
-    click(1, tc.x(), tc.y(), BTN_RIGHT);
-    ASSERT_NE(nullptr, dock->openMenu());
-    const double termHeight = dock->openMenu()->window()->size().height;
-    dock->openMenu()->close();
-    frame();
-
-    const base::PointF sc = centreOf(dock, dock->applicationIcon("single"));
-    click(2, sc.x(), sc.y(), BTN_RIGHT);
-    ASSERT_NE(nullptr, dock->openMenu());
-    const double singleHeight = dock->openMenu()->window()->size().height;
-    dock->openMenu()->close();
-    EXPECT_GT(termHeight, singleHeight + 20);
+    popupHost = shell->host()->windowFor(static_cast<ui::EmbeddedWindow *>(
+            dock->tooltip()->preview().window()));
+    ASSERT_NE(nullptr, popupHost);
+    const base::Rect b3 = popupHost->geometry();
+    windows->requests.clear();
+    click(8, b3.x() + 12 + 16, b3.y() + 12 + 28 + 15, BTN_LEFT);
+    ASSERT_TRUE(test::runUntil([&] { return !windows->requests.empty(); }));
+    EXPECT_EQ("close " + std::to_string(id1), windows->requests.back());
 }
 
 TEST_F(ShellComponentsTest, DockIconGapChangesPanelLengthLive)
@@ -2169,4 +2140,307 @@ TEST_F(ShellComponentsTest, LaunchpadAppDroppedOnTrashPromptsUninstallWhileProte
     EXPECT_EQ("editor", shell->uninstallDialog()->target().desktopId);
     shell->uninstallDialog()->close();
     test::runFor(std::chrono::milliseconds(10));
+}
+
+TEST_F(ShellComponentsTest, DockIconShowsAlignedDotPerOpenWindowAndHandlesClickFocusMinimize)
+{
+    shell::DockWindow *dock = openDock("[Dock]\nDirection=1\nIconSize=48\n");
+    ASSERT_NE(nullptr, dock);
+
+    shell::TaskWindow w1;
+    w1.appId = "terminal";
+    w1.title = "One";
+    w1.geometry = base::Rect(100, 100, 640, 480);
+    const uint64_t id1 = windows->add(w1);
+    ASSERT_TRUE(test::runUntil([&] {
+        frame();
+        return !dock->applicationPresentation()->isRunning();
+    }));
+
+    shell::DockIcon *icon = dock->applicationIcon("terminal");
+    ASSERT_NE(nullptr, icon);
+    EXPECT_TRUE(icon->isDotShown());
+    EXPECT_EQ(1, icon->dotCount());
+    EXPECT_EQ(1u, icon->dotRects().size());
+
+    // Open two more windows -> 3 aligned horizontal dots centered under the icon.
+    shell::TaskWindow w2 = w1;
+    w2.title = "Two";
+    const uint64_t id2 = windows->add(w2);
+    shell::TaskWindow w3 = w1;
+    w3.title = "Three";
+    const uint64_t id3 = windows->add(w3);
+    frame();
+    EXPECT_EQ(3, icon->dotCount());
+    const std::vector<ui::RectF> dots = icon->dotRects();
+    ASSERT_EQ(3u, dots.size());
+    EXPECT_DOUBLE_EQ(dots[0].y, dots[1].y);
+    EXPECT_DOUBLE_EQ(dots[1].y, dots[2].y);
+    EXPECT_LT(dots[0].x, dots[1].x);
+    EXPECT_LT(dots[1].x, dots[2].x);
+    EXPECT_NEAR(dots[1].x - dots[0].x, dots[2].x - dots[1].x, 1e-6);
+
+    // Focused multi-window app: first click opens the preview immediately; second click minimizes active.
+    windows->setActive(id2);
+    const base::PointF c = centreOf(dock, icon);
+    click(1, c.x(), c.y(), BTN_LEFT);
+    ASSERT_TRUE(test::runUntil([&] {
+        frame();
+        return dock->tooltip()->preview().isShown();
+    }));
+
+    windows->requests.clear();
+    ui::Window *shownPopup = dock->tooltip()->preview().window();
+    click(2, c.x(), c.y(), BTN_LEFT);
+    ASSERT_TRUE(test::runUntil([&] { return !windows->requests.empty(); }));
+    EXPECT_EQ("minimize " + std::to_string(id2), windows->requests.back());
+    // Clicking the dock icon does not hide or recreate the preview while the pointer remains over it.
+    EXPECT_TRUE(dock->tooltip()->preview().isShown());
+    EXPECT_EQ(shownPopup, dock->tooltip()->preview().window());
+
+    // Moving the pointer away dismisses the preview.
+    move(3, c.x(), 100);
+    ASSERT_TRUE(test::runUntil([&] {
+        frame();
+        return !dock->tooltip()->preview().isShown();
+    }));
+
+    // Remove w2 and w3 -> 1 dot; clicking focused single window minimizes it without hiding an open preview.
+    windows->remove(id2);
+    windows->remove(id3);
+    frame();
+    EXPECT_EQ(1, icon->dotCount());
+
+    windows->setActive(id1);
+    move(4, c.x(), c.y());
+    ASSERT_TRUE(test::runUntil([&] {
+        frame();
+        return dock->tooltip()->preview().isShown() && !dock->tooltip()->preview().isAnimating();
+    }));
+    ui::Window *singlePopup = dock->tooltip()->preview().window();
+    windows->requests.clear();
+    click(5, c.x(), c.y(), BTN_LEFT);
+    ASSERT_TRUE(test::runUntil([&] { return !windows->requests.empty(); }));
+    EXPECT_EQ("minimize " + std::to_string(id1), windows->requests.back());
+    EXPECT_TRUE(dock->tooltip()->preview().isShown());
+    EXPECT_EQ(singlePopup, dock->tooltip()->preview().window());
+
+    windows->setActive(0);
+    windows->requests.clear();
+    click(6, c.x(), c.y(), BTN_LEFT);
+    ASSERT_TRUE(test::runUntil([&] { return !windows->requests.empty(); }));
+    EXPECT_EQ("activate " + std::to_string(id1), windows->requests.back());
+    EXPECT_TRUE(dock->tooltip()->preview().isShown());
+    EXPECT_EQ(singlePopup, dock->tooltip()->preview().window());
+}
+
+namespace {
+
+class FakeMenuModel final : public compositor::MenuModel
+{
+public:
+    FakeMenuModel()
+    {
+        m_items[0].id = 0;
+        m_items[0].hasSubmenu = true;
+        m_items[0].childrenLoaded = true;
+    }
+
+    int32_t addItem(int32_t parent, const std::string &label,
+                    compositor::MenuItem::Role role = compositor::MenuItem::Role::None,
+                    bool hasSubmenu = false, bool childrenLoaded = true)
+    {
+        const int32_t id = m_nextId++;
+        compositor::MenuItem &item = m_items[id];
+        item.id = id;
+        item.parent = parent;
+        item.label = label;
+        item.role = role;
+        item.hasSubmenu = hasSubmenu;
+        item.childrenLoaded = childrenLoaded;
+        m_items[parent].children.push_back(id);
+        return id;
+    }
+
+    const compositor::MenuItem *item(int32_t id) const override
+    {
+        const auto it = m_items.find(id);
+        return it == m_items.end() ? nullptr : &it->second;
+    }
+
+    void refresh(int32_t) override {}
+    void prepare(int32_t id) override
+    {
+        prepared.push_back(id);
+        if (auto it = m_items.find(id); it != m_items.end())
+            it->second.childrenLoaded = true;
+        menuUpdated(id);
+    }
+    void opened(int32_t) override {}
+    void closed(int32_t) override {}
+    void activate(int32_t id) override { activated.push_back(id); }
+
+    std::vector<int32_t> prepared;
+    std::vector<int32_t> activated;
+
+private:
+    std::map<int32_t, compositor::MenuItem> m_items;
+    int32_t m_nextId = 1;
+};
+
+void collectMenuLabels(const ui::View *view, std::vector<std::string> &out)
+{
+    if (!view || !view->isVisible())
+        return;
+    if (const auto *label = dynamic_cast<const ui::Label *>(view)) {
+        if (!label->text().empty())
+            out.push_back(label->text());
+    }
+    for (const auto &child : view->children())
+        collectMenuLabels(child.get(), out);
+}
+
+std::vector<std::string> openMenuLabels(ui::Menu *menu)
+{
+    std::vector<std::string> labels;
+    if (menu && menu->window())
+        collectMenuLabels(menu->window()->contentView(), labels);
+    return labels;
+}
+
+bool hasMenuLabel(const std::vector<std::string> &labels, std::string_view needle)
+{
+    return std::find(labels.begin(), labels.end(), needle) != labels.end();
+}
+
+} // namespace
+
+TEST_F(ShellComponentsTest, DockRightClickShowsDesktopActionsShortcutsAndBundleMenus)
+{
+    // Linux browser with New Window, New Incognito Window, and a custom shortcut.
+    applications->add("brave-browser",
+                      "[Desktop Entry]\nType=Application\nName=Brave\nIcon=brave-browser\n"
+                      "Exec=brave-browser %U\nActions=new-window;new-private-window;profile-work;\n"
+                      "[Desktop Action new-window]\nName=New Window\nExec=brave-browser\n"
+                      "[Desktop Action new-private-window]\nName=New Incognito Window\nExec=brave-browser --incognito\n"
+                      "[Desktop Action profile-work]\nName=Work Profile\nExec=brave-browser --profile-directory=Work\n");
+    applications->add("cutefish-terminal",
+                      "[Desktop Entry]\nType=Application\nName=Terminal\nIcon=utilities-terminal\n"
+                      "Exec=cutefish-terminal\n");
+    // Single-window desktop file on disk with a new-window action that should be suppressed.
+    const std::string singleDesktop = directory.filePath("single-app.desktop");
+    const std::string singleContents =
+            "[Desktop Entry]\nType=Application\nName=Single\nIcon=applications-other\n"
+            "Exec=single\nSingleMainWindow=true\nActions=new-window;preferences;\n"
+            "[Desktop Action new-window]\nName=New Window\nExec=single --new\n"
+            "[Desktop Action preferences]\nName=Preferences\nExec=single --prefs\n";
+    directory.write("single-app.desktop", singleContents);
+    applications->add("single-app", singleContents, singleDesktop);
+
+    const std::string bundlePath = "/Applications/Ghostty.app";
+    applications->addBundle(bundlePath, "Ghostty", bundlePath + "/Contents/Resources/Ghostty.icns");
+    applications->scan();
+
+    shell::DockWindow *dock = openDock("[Dock]\nDirection=1\nIconSize=48\nPinned=brave-browser\n");
+    ASSERT_NE(nullptr, dock);
+
+    // 1. Pinned unlaunched browser still shows Incognito + shortcut alongside Open (omits redundant New Window).
+    const base::PointF bravePos = centreOf(dock, dock->applicationIcon("brave-browser"));
+    click(1, bravePos.x(), bravePos.y(), BTN_RIGHT);
+    ASSERT_NE(nullptr, dock->openMenu());
+    std::vector<std::string> labels = openMenuLabels(dock->openMenu());
+    EXPECT_FALSE(hasMenuLabel(labels, "New Window"));
+    EXPECT_TRUE(hasMenuLabel(labels, "New Incognito Window"));
+    EXPECT_TRUE(hasMenuLabel(labels, "Work Profile"));
+    EXPECT_TRUE(hasMenuLabel(labels, "Open"));
+    dock->openMenu()->close();
+    frame();
+
+    // 2. Running browser shows New Window, New Incognito Window, and Work Profile.
+    shell::TaskWindow wBrave;
+    wBrave.appId = "brave-browser";
+    wBrave.title = "Brave - Tab";
+    wBrave.geometry = base::Rect(50, 50, 800, 600);
+    windows->add(wBrave);
+
+    // 3. Running cutefish-terminal gets the fallback New Window entry.
+    shell::TaskWindow wTerm;
+    wTerm.appId = "cutefish-terminal";
+    wTerm.title = "Terminal";
+    wTerm.geometry = base::Rect(80, 80, 600, 400);
+    windows->add(wTerm);
+
+    // 4. Running macOS .app bundle exposes both its live dockMenu and non-duplicate File->New Private Window from mainMenu.
+    auto bundleDockMenu = std::make_shared<FakeMenuModel>();
+    bundleDockMenu->addItem(0, "New Window");
+    bundleDockMenu->addItem(0, "Quick Terminal");
+    auto bundleMainMenu = std::make_shared<FakeMenuModel>();
+    bundleMainMenu->addItem(0, "Ghostty", compositor::MenuItem::Role::Application, true, true);
+    const int32_t fileId = bundleMainMenu->addItem(0, "File", compositor::MenuItem::Role::None, true, false);
+    bundleMainMenu->addItem(fileId, "New Window");
+    bundleMainMenu->addItem(fileId, "New Private Window");
+    bundleMainMenu->addItem(fileId, "Save");
+
+    shell::TaskWindow wBundle;
+    wBundle.appId = bundlePath;
+    wBundle.title = "Ghostty";
+    wBundle.geometry = base::Rect(120, 120, 640, 480);
+    wBundle.dockMenu = bundleDockMenu;
+    wBundle.mainMenu = bundleMainMenu;
+    windows->add(wBundle);
+
+    ASSERT_TRUE(test::runUntil([&] {
+        frame();
+        return !dock->applicationPresentation()->isRunning();
+    }));
+
+    click(2, centreOf(dock, dock->applicationIcon("brave-browser")).x(),
+          centreOf(dock, dock->applicationIcon("brave-browser")).y(), BTN_RIGHT);
+    ASSERT_NE(nullptr, dock->openMenu());
+    labels = openMenuLabels(dock->openMenu());
+    EXPECT_TRUE(hasMenuLabel(labels, "New Window"));
+    EXPECT_TRUE(hasMenuLabel(labels, "New Incognito Window"));
+    EXPECT_TRUE(hasMenuLabel(labels, "Work Profile"));
+    dock->openMenu()->close();
+    frame();
+
+    click(3, centreOf(dock, dock->applicationIcon("cutefish-terminal")).x(),
+          centreOf(dock, dock->applicationIcon("cutefish-terminal")).y(), BTN_RIGHT);
+    ASSERT_NE(nullptr, dock->openMenu());
+    labels = openMenuLabels(dock->openMenu());
+    EXPECT_TRUE(hasMenuLabel(labels, "New Window"));
+    dock->openMenu()->close();
+    frame();
+
+    click(4, centreOf(dock, dock->applicationIcon(bundlePath)).x(),
+          centreOf(dock, dock->applicationIcon(bundlePath)).y(), BTN_RIGHT);
+    ASSERT_TRUE(test::runUntil([&] {
+        frame();
+        return dock->openMenu() != nullptr;
+    }));
+    labels = openMenuLabels(dock->openMenu());
+    EXPECT_EQ(1, std::count(labels.begin(), labels.end(), "New Window"));
+    EXPECT_TRUE(hasMenuLabel(labels, "Quick Terminal"));
+    EXPECT_TRUE(hasMenuLabel(labels, "New Private Window"));
+    EXPECT_FALSE(hasMenuLabel(labels, "Save"));
+    dock->openMenu()->close();
+    frame();
+
+    // 5. Verify SingleMainWindow=true suppresses New Window while keeping other actions.
+    shell::TaskWindow wSingle;
+    wSingle.appId = "single-app";
+    wSingle.title = "Single";
+    wSingle.geometry = base::Rect(150, 150, 400, 300);
+    windows->add(wSingle);
+    ASSERT_TRUE(test::runUntil([&] {
+        frame();
+        return !dock->applicationPresentation()->isRunning();
+    }));
+    click(5, centreOf(dock, dock->applicationIcon("single-app")).x(),
+          centreOf(dock, dock->applicationIcon("single-app")).y(), BTN_RIGHT);
+    ASSERT_NE(nullptr, dock->openMenu());
+    labels = openMenuLabels(dock->openMenu());
+    EXPECT_FALSE(hasMenuLabel(labels, "New Window"));
+    EXPECT_TRUE(hasMenuLabel(labels, "Preferences"));
+    dock->openMenu()->close();
 }
