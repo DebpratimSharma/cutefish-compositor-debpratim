@@ -315,7 +315,7 @@ void LevelSlider::dragTo(double x)
 void LevelSlider::layout()
 {
     m_track->setDark(panel::keptDark(this) ? std::optional<bool>(true) : std::nullopt);
-    m_track->setLineFill(panel::moduleOnColor(this));
+    m_track->setLineFill(isLine() && panel::dark(this) ? ui::Color::rgb(0xFFFFFF) : panel::moduleOnColor(this));
     m_track->setLineColors(
             {panel::moduleTrackColor(this), panel::moduleKnobColor(this), panel::moduleKnobShadowColor(this)});
     m_track->setGeometry(localRect());

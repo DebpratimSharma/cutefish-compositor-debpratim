@@ -17,6 +17,7 @@ uniform vec4 uFillColor;
 // Contour-hugging soft blurred aura around each BackdropItem (quad-local device pixels).
 uniform int uAuraCount;
 uniform float uAuraSpread;
+uniform float uAuraInset;
 uniform vec4 uAuraRects[24];
 uniform vec2 uAuraParams[24];
 
@@ -106,15 +107,21 @@ float itemDistance(vec2 p, vec4 rect, float radius) {
 
 void shade() {
     float mask;
-    if (uAuraCount > 0 && uAuraSpread > 0.0) {
+    if (uAuraCount > 0 && (uAuraSpread > 0.0 || uAuraInset > 0.0)) {
         vec2 point = vTexCoord * uSize;
         mask = 0.0;
         for (int i = 0; i < 24; ++i) {
             if (i >= uAuraCount)
                 break;
             float d = itemDistance(point, uAuraRects[i], uAuraParams[i].x);
-            float t = smoothstep(0.0, uAuraSpread, uAuraSpread - d);
-            mask = max(mask, t * t * uAuraParams[i].y);
+            float t;
+            if (uAuraInset > 0.0) {
+                t = smoothstep(0.0, uAuraInset, uAuraSpread - d);
+            } else {
+                float s = smoothstep(0.0, uAuraSpread, uAuraSpread - d);
+                t = s * s;
+            }
+            mask = max(mask, t * uAuraParams[i].y);
         }
     } else if (uHasShape > 0.5) {
         mask = texture2D(uShape, vTexCoord).a;

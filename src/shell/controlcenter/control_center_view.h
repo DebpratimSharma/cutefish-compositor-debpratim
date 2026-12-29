@@ -51,6 +51,7 @@ public:
     void appendGlass(std::vector<render::BackdropItem> &items, float opacity, const GlassPresence &presence,
                      const ui::View *skip = nullptr) const;
     double radiusOf(const ui::View *module) const;
+    bool isCircularModule(const ui::View *module) const;
     // A separate module's glass, fitted to its size.
     render::GlassParams glassOf(const ui::View *module) const;
     // The module whose detail page was asked for since the last call, if one
@@ -89,6 +90,7 @@ private:
     double layoutHeight() const;
     double separateHeight() const;
     void layoutSeparate();
+    double layoutSeparateGrid(bool applyGeometry) const;
     std::vector<CardItem *> pills() const;
     std::vector<CardItem *> circles() const;
 

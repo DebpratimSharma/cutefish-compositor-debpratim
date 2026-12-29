@@ -221,17 +221,17 @@ constexpr Range kFrostShade {0, 0.5};
 
 ModulesStyle modulesStyle(const Value &value)
 {
-    return value.isString() && value.toString() == "separate" ? ModulesStyle::Separate : ModulesStyle::Grouped;
+    return value.isString() && value.toString() == "grouped" ? ModulesStyle::Grouped : ModulesStyle::Separate;
 }
 
 DetailsStyle detailsStyle(const Value &value)
 {
-    return value.isString() && value.toString() == "from_module" ? DetailsStyle::FromModule : DetailsStyle::Slide;
+    return value.isString() && value.toString() == "slide" ? DetailsStyle::Slide : DetailsStyle::FromModule;
 }
 
 KnobStyle knobStyle(const Value &value)
 {
-    return value.isString() && value.toString() == "lens" ? KnobStyle::Lens : KnobStyle::Solid;
+    return value.isString() && value.toString() == "solid" ? KnobStyle::Solid : KnobStyle::Lens;
 }
 
 PanelAppearance panelAppearance(const Value &value)
@@ -255,6 +255,7 @@ FrostStyle frost(const Value &value)
     style.blur = number(value["blur"], kBlur);
     style.spread = number(value["spread"], kFrostSpread);
     style.shade = number(value["shade"], kFrostShade);
+    style.inset = number(value["inset"], kFrostSpread);
     return style;
 }
 

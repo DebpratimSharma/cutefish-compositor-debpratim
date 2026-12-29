@@ -65,6 +65,8 @@ struct GlassParams {
     bool ignoresOpaqueBackdrop = false;
     // Soft contour-hugging blurred aura around each BackdropItem (logical pixels; 0 for none).
     float auraSpread = 0.0f;
+    // Inward feathering distance from the outer edge of the aura (logical pixels; 0 for sharp inside).
+    float auraInset = 0.0f;
     // Straight RGBA tint blended over the blurred aura.
     float auraTint[4] = {0, 0, 0, 0};
     // The aura's own blur of the backdrop as captured, apart from the glass's
@@ -117,7 +119,7 @@ inline bool operator==(const GlassParams &a, const GlassParams &b)
             && a.tintGreen == b.tintGreen && a.tintBlue == b.tintBlue && a.tintAlpha == b.tintAlpha
             && a.opacity == b.opacity && a.plainSigma == b.plainSigma && a.fillMode == b.fillMode
             && a.ignoresOpaqueBackdrop == b.ignoresOpaqueBackdrop
-            && a.auraSpread == b.auraSpread && a.auraSigma == b.auraSigma
+            && a.auraSpread == b.auraSpread && a.auraInset == b.auraInset && a.auraSigma == b.auraSigma
             && a.auraJoined == b.auraJoined && a.auraOpacity == b.auraOpacity
             && a.itemsReadAura == b.itemsReadAura && a.sampleReach == b.sampleReach
             && std::equal(a.auraTint, a.auraTint + 4, b.auraTint)
@@ -136,6 +138,7 @@ inline bool samplesAlike(const GlassParams &a, const GlassParams &b)
 {
     return a.enabled == b.enabled && a.blurSigma == b.blurSigma && a.plainSigma == b.plainSigma
             && a.ignoresOpaqueBackdrop == b.ignoresOpaqueBackdrop && a.auraSpread == b.auraSpread
+            && a.auraInset == b.auraInset
             && a.auraSigma == b.auraSigma && a.sampleReach == b.sampleReach;
 }
 
@@ -151,6 +154,8 @@ struct BackdropItem {
     // This item's own material, for pieces of different sizes sharing one
     // backdrop; the blur and the aura stay the surface's.
     std::optional<GlassParams> glass;
+    // Optional 0..1 interpolation between circular (0) and continuous squircle (1); < 0 follows `!circular`.
+    float cornerContinuity = -1.0f;
 
     bool operator==(const BackdropItem &other) const = default;
 };

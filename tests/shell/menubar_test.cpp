@@ -845,6 +845,15 @@ TEST(MenuBarTest, ServesOrgCutefishMenuBar)
     EXPECT_TRUE(menuBar.isDesktopGradient());
     EXPECT_EQ(gradientChanges, 1);
 
+    EXPECT_EQ(menuBar.controlCenterStyle(), shell::MenuBar::ControlCenterStyle::MacOS);
+    int controlCenterStyleChanges = 0;
+    auto controlCenterStyleChanged =
+            menuBar.controlCenterStyleChanged.connect([&] { ++controlCenterStyleChanges; });
+    settings.call("org.cutefish.MenuBar", "/MenuBar", "org.cutefish.MenuBar", "setControlCenterStyle",
+                  std::string("cutefish"));
+    EXPECT_EQ(menuBar.controlCenterStyle(), shell::MenuBar::ControlCenterStyle::Cutefish);
+    EXPECT_EQ(controlCenterStyleChanges, 1);
+
     bool requested = false;
     auto subscription = menuBar.powerActions().requested.connect([&] { requested = true; });
     settings.call("org.cutefish.MenuBar", "/MenuBar", "org.cutefish.MenuBar", "requestReboot");
@@ -862,6 +871,7 @@ TEST(MenuBarTest, ServesOrgCutefishMenuBar)
     EXPECT_TRUE(saved.boolValue("MenuBar/ShowBluetooth", false));
     EXPECT_TRUE(saved.boolValue("MenuBar/ShowBackground", false));
     EXPECT_TRUE(saved.boolValue("MenuBar/DesktopGradient", false));
+    EXPECT_EQ(saved.stringValue("ControlCenter/Style", ""), "cutefish");
 
     const std::string xml = settings.introspect("org.cutefish.MenuBar", "/MenuBar");
     EXPECT_NE(xml.find("name=\"batteryPercentage\""), std::string::npos);
@@ -870,10 +880,14 @@ TEST(MenuBarTest, ServesOrgCutefishMenuBar)
 TEST(MenuBarTest, ReadsTheBackgroundFromItsFile)
 {
     test::TemporaryDirectory directory;
-    directory.write("shell.conf", "[MenuBar]\nShowBackground=true\nDesktopGradient=true\n");
+    directory.write("shell.conf", "[MenuBar]\nShowBackground=true\nDesktopGradient=true\n"
+                                  "[ControlCenter]\nStyle=cutefish\n");
     shell::MenuBar menuBar(sessionBus(), dbus::Connection::system(core::mainLoop()), nullptr,
                            directory.filePath("shell.conf"));
-    EXPECT_TRUE(test::runUntil([&] { return menuBar.isBackgroundShown() && menuBar.isDesktopGradient(); }));
+    EXPECT_TRUE(test::runUntil([&] {
+        return menuBar.isBackgroundShown() && menuBar.isDesktopGradient()
+                && menuBar.controlCenterStyle() == shell::MenuBar::ControlCenterStyle::Cutefish;
+    }));
 }
 
 TEST(VpnNotifierTest, TellsAFailedVpnAndOpensItsPage)

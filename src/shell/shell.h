@@ -142,6 +142,13 @@ public:
     base::Signal<> outputsChanged;
     // The active look's component styles changed (shell_style.h).
     base::Signal<> styleChanged;
+    enum class ControlCenterDesign {
+        Default,
+        MacOS,
+        Cutefish,
+    };
+    void setControlCenterDesign(ControlCenterDesign design);
+    ControlCenterDesign controlCenterDesign() const { return m_controlCenterDesign; }
     base::Rect workArea(const Output &output) const;
 
     Applications &applications();
@@ -200,6 +207,7 @@ private:
     base::Subscription m_outputsChanged;
     base::Subscription m_languageChanged;
     base::Timer m_trimTimer;
+    ControlCenterDesign m_controlCenterDesign = ControlCenterDesign::Default;
     std::shared_ptr<bool> m_alive = std::make_shared<bool>(true);
     // Last: the first to go.
     std::vector<std::unique_ptr<Component>> m_components;

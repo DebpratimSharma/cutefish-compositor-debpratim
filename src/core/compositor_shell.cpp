@@ -872,6 +872,14 @@ void CompositorShell::initShell()
             [bar, screenshot] { bar->setRecording(screenshot->isRecording()); }));
     auto *controlCenter = m_shell->addComponent(
             shell::ControlCenter::create(m_shell.get(), bar->menuBar(), &notifications->notifications().settings()));
+    const auto applyControlCenterDesign = [shell = m_shell.get(), menuBarService] {
+        shell->setControlCenterDesign(
+                menuBarService->controlCenterStyle() == shell::MenuBar::ControlCenterStyle::Cutefish
+                        ? shell::Shell::ControlCenterDesign::Cutefish
+                        : shell::Shell::ControlCenterDesign::MacOS);
+    };
+    applyControlCenterDesign();
+    m_shellSubscriptions.push_back(menuBarService->controlCenterStyleChanged.connect(applyControlCenterDesign));
     bar->addPanels(controlCenter);
     bar->setIndicators(controlCenter);
     m_shellSubscriptions.push_back(controlCenter->vpnFailed.connect(

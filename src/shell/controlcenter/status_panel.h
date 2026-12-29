@@ -125,11 +125,13 @@ public:
     ui::View *settingsLink() const;
     const std::string &settingsText() const;
     ui::Label *titleLabel() const { return m_title; }
+    ui::View *backButton() const;
     // In the panel's coordinates.
     double footerLineY() const;
 
     std::function<void()> onShownBottomChanged;
     std::function<void()> onCloseRequested;
+    std::function<void()> onBackRequested;
 
 protected:
     void setTitles(std::string title, std::string settingsText);
@@ -156,6 +158,7 @@ protected:
     void paint(ui::Painter &painter) override;
 
 private:
+    class BackButton;
     class SettingsLink;
 
     double headerHeight() const;
@@ -169,6 +172,7 @@ private:
     ControlCenterServices &m_services;
     ui::View *m_clip;
     ui::View *m_body;
+    BackButton *m_back = nullptr;
     ui::Label *m_title;
     ui::Label *m_detail;
     ui::View *m_accessory = nullptr;

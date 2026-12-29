@@ -91,6 +91,19 @@ public:
 
     base::Signal<> desktopGradientChanged;
 
+    // ControlCenter/Style in shell.conf: "macos" (default) or "cutefish".
+    enum class ControlCenterStyle {
+        MacOS,
+        Cutefish,
+    };
+    ControlCenterStyle controlCenterStyle() const { return m_controlCenterStyle; }
+    void setControlCenterStyle(ControlCenterStyle style);
+    void setControlCenterStyleName(const std::string &name);
+    static std::optional<ControlCenterStyle> controlCenterStyleFromName(const std::string &name);
+    static const char *controlCenterStyleName(ControlCenterStyle style);
+
+    base::Signal<> controlCenterStyleChanged;
+
 private:
     static constexpr int kControlCount = 4;
 
@@ -118,6 +131,8 @@ private:
     bool m_backgroundSet = false;
     bool m_desktopGradient = false;
     bool m_desktopGradientSet = false;
+    ControlCenterStyle m_controlCenterStyle = ControlCenterStyle::MacOS;
+    bool m_controlCenterStyleSet = false;
     bool m_twentyFourTime = false;
     std::string m_timeLocale;
     std::string m_timeFormat;

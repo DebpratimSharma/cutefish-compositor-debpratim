@@ -136,7 +136,7 @@ ControlCenterView::ControlCenterView(ControlCenterServices &services)
     };
 
     if (m_separate) {
-        for (CardItem *pill : {m_wireless, m_bluetooth})
+        for (CardItem *pill : {m_wireless, m_ethernet, m_bluetooth})
             pill->setShape(CardItem::Shape::Pill);
         for (CardItem *circle : circles())
             circle->setShape(CardItem::Shape::Circle);
@@ -224,18 +224,15 @@ void ControlCenterView::updateConnections()
 {
     const bool bluetooth = m_services.bluetoothAvailable();
     m_bluetooth->setVisible(bluetooth);
-    if (m_separate) {
-        m_wireless->setVisible(m_services.wirelessHardwareEnabled());
-        m_ethernet->setVisible(false);
-        return;
-    }
-
     const NetworkDevices devices = m_services.networkDevices();
     const bool ethernet = devices.ethernet != NetworkDevices::Ethernet::NoCarrier;
-    m_wireless->setVisible(devices.wifi);
-    m_ethernet->setVisible(ethernet && !(devices.wifi && bluetooth));
+    const bool wifi = m_separate ? m_services.wirelessHardwareEnabled() : devices.wifi;
+    m_wireless->setVisible(wifi);
+    m_ethernet->setVisible(m_separate ? ethernet : (ethernet && !(wifi && bluetooth)));
     m_ethernet->setChecked(devices.ethernet == NetworkDevices::Ethernet::Connected);
     m_ethernet->setStatus(ethernetStatus(devices.ethernet));
+    if (m_separate)
+        return;
 
     const bool hadConnections = !m_connections.empty();
     m_connections.clear();
@@ -273,7 +270,7 @@ void ControlCenterView::updateConnections()
 std::vector<CardItem *> ControlCenterView::pills() const
 {
     std::vector<CardItem *> result;
-    for (CardItem *card : {m_wireless, m_bluetooth}) {
+    for (CardItem *card : {m_wireless, m_ethernet, m_bluetooth}) {
         if (card->isVisible())
             result.push_back(card);
     }
@@ -285,68 +282,166 @@ std::vector<CardItem *> ControlCenterView::circles() const
     return {m_darkMode, m_doNotDisturb, m_camera, m_microphone};
 }
 
-// The device users on top; Wi-Fi and Bluetooth beside the media square; the
-// sliders; a row of circles.
+// The device users on top; connection pills beside the media square and
+// quick toggles above the Display and Sound sliders.
 double ControlCenterView::separateHeight() const
 {
-    const double cell = panel::kModuleCell;
-    const double gap = panel::kModuleGap;
-    std::vector<double> heights;
-    if (m_users->isVisible())
-        heights.push_back(m_users->heightForWidth(kSeparateWidth));
-    heights.push_back(2 * cell + gap);
-    for (const TileSlider *slider : {m_brightness, m_sound}) {
-        if (slider->isVisible())
-            heights.push_back(slider->heightForWidth(kSeparateWidth));
-    }
-    if (m_displayCard->isVisible())
-        heights.push_back(cell);
-    heights.push_back(cell);
-    double height = 0;
-    for (double value : heights)
-        height += value;
-    return height + (heights.size() - 1) * gap;
+    return layoutSeparateGrid(false);
 }
 
 void ControlCenterView::layoutSeparate()
 {
+    layoutSeparateGrid(true);
+}
+
+double ControlCenterView::layoutSeparateGrid(bool apply) const
+{
     const double cell = panel::kModuleCell;
     const double gap = panel::kModuleGap;
+    const double rowStep = cell + gap;
+    const double half = 2 * cell + gap;
+    const auto place = [&](ui::View *view, const ui::RectF &rect) {
+        if (apply)
+            view->setGeometry(rect);
+    };
+    const auto setShape = [&](CardItem *card, CardItem::Shape shape) {
+        if (apply)
+            card->setShape(shape);
+    };
+    const auto colX = [&](int col) { return col * rowStep; };
+
     double y = 0;
     if (m_users->isVisible()) {
         // A capsule as wide as its names, centred over the modules.
         const double height = m_users->heightForWidth(kSeparateWidth);
-        const double width = m_users->widthFor(kSeparateWidth);
-        m_users->setGeometry({(kSeparateWidth - width) / 2, y, width, height});
+        if (apply) {
+            const double width = m_users->widthFor(kSeparateWidth);
+            place(m_users, {(kSeparateWidth - width) / 2, y, width, height});
+        }
         y += height + gap;
     }
 
-    const double half = 2 * cell + gap;
-    double pillY = y;
-    for (CardItem *pill : pills()) {
-        pill->setGeometry({0, pillY, half, cell});
-        pillY += cell + gap;
-    }
-    m_media->setGeometry({half + gap, y, half, half});
-    y += half + gap;
+    const std::vector<CardItem *> shownPills = pills();
+    const bool hasDisplay = m_displayCard->isVisible();
+    const double topY = y;
 
-    if (m_displayCard->isVisible()) {
-        m_displayCard->setGeometry({0, y, kSeparateWidth, cell});
-        y += cell + gap;
+    if (shownPills.empty()) {
+        if (apply)
+            m_media->setSquare(false);
+        place(m_media, {0, topY, kSeparateWidth, half});
+        y = topY + half + gap;
+        if (hasDisplay) {
+            setShape(m_camera, CardItem::Shape::Circle);
+            place(m_camera, {colX(0), y, cell, cell});
+            setShape(m_microphone, CardItem::Shape::Circle);
+            place(m_microphone, {colX(1), y, cell, cell});
+            setShape(m_displayCard, CardItem::Shape::Pill);
+            place(m_displayCard, {colX(2), y, half, cell});
+            y += rowStep;
+            setShape(m_darkMode, CardItem::Shape::Pill);
+            place(m_darkMode, {colX(0), y, half, cell});
+            setShape(m_doNotDisturb, CardItem::Shape::Pill);
+            place(m_doNotDisturb, {colX(2), y, half, cell});
+            y += rowStep;
+        } else {
+            int col = 0;
+            for (CardItem *toggle : circles()) {
+                setShape(toggle, CardItem::Shape::Circle);
+                place(toggle, {colX(col++), y, cell, cell});
+            }
+            y += rowStep;
+        }
+    } else if (shownPills.size() == 1) {
+        setShape(shownPills[0], CardItem::Shape::Pill);
+        place(shownPills[0], {0, topY, half, cell});
+        setShape(m_doNotDisturb, CardItem::Shape::Pill);
+        place(m_doNotDisturb, {0, topY + rowStep, half, cell});
+        if (apply)
+            m_media->setSquare(true);
+        place(m_media, {half + gap, topY, half, half});
+        y = topY + half + gap;
+        if (hasDisplay) {
+            int col = 0;
+            for (CardItem *toggle : {m_darkMode, m_displayCard, m_camera, m_microphone}) {
+                setShape(toggle, CardItem::Shape::Circle);
+                place(toggle, {colX(col++), y, cell, cell});
+            }
+        } else {
+            setShape(m_darkMode, CardItem::Shape::Pill);
+            place(m_darkMode, {colX(0), y, half, cell});
+            setShape(m_camera, CardItem::Shape::Circle);
+            place(m_camera, {colX(2), y, cell, cell});
+            setShape(m_microphone, CardItem::Shape::Circle);
+            place(m_microphone, {colX(3), y, cell, cell});
+        }
+        y += rowStep;
+    } else if (shownPills.size() == 2) {
+        for (size_t i = 0; i < 2; ++i) {
+            setShape(shownPills[i], CardItem::Shape::Pill);
+            place(shownPills[i], {0, topY + i * rowStep, half, cell});
+        }
+        if (apply)
+            m_media->setSquare(true);
+        place(m_media, {half + gap, topY, half, half});
+        y = topY + half + gap;
+        if (hasDisplay) {
+            setShape(m_camera, CardItem::Shape::Circle);
+            place(m_camera, {colX(0), y, cell, cell});
+            setShape(m_microphone, CardItem::Shape::Circle);
+            place(m_microphone, {colX(1), y, cell, cell});
+            setShape(m_displayCard, CardItem::Shape::Pill);
+            place(m_displayCard, {colX(2), y, half, cell});
+            y += rowStep;
+            setShape(m_darkMode, CardItem::Shape::Pill);
+            place(m_darkMode, {colX(0), y, half, cell});
+            setShape(m_doNotDisturb, CardItem::Shape::Pill);
+            place(m_doNotDisturb, {colX(2), y, half, cell});
+            y += rowStep;
+        } else {
+            int col = 0;
+            for (CardItem *toggle : circles()) {
+                setShape(toggle, CardItem::Shape::Circle);
+                place(toggle, {colX(col++), y, cell, cell});
+            }
+            y += rowStep;
+        }
+    } else {
+        for (size_t i = 0; i < 3; ++i) {
+            setShape(shownPills[i], CardItem::Shape::Pill);
+            place(shownPills[i], {0, topY + i * rowStep, half, cell});
+        }
+        if (apply)
+            m_media->setSquare(true);
+        place(m_media, {half + gap, topY, half, half});
+        setShape(m_camera, CardItem::Shape::Circle);
+        place(m_camera, {colX(2), topY + 2 * rowStep, cell, cell});
+        setShape(m_microphone, CardItem::Shape::Circle);
+        place(m_microphone, {colX(3), topY + 2 * rowStep, cell, cell});
+        y = topY + 3 * rowStep;
+        if (hasDisplay) {
+            setShape(m_darkMode, CardItem::Shape::Circle);
+            place(m_darkMode, {colX(0), y, cell, cell});
+            setShape(m_displayCard, CardItem::Shape::Circle);
+            place(m_displayCard, {colX(1), y, cell, cell});
+            setShape(m_doNotDisturb, CardItem::Shape::Pill);
+            place(m_doNotDisturb, {colX(2), y, half, cell});
+        } else {
+            setShape(m_darkMode, CardItem::Shape::Pill);
+            place(m_darkMode, {colX(0), y, half, cell});
+            setShape(m_doNotDisturb, CardItem::Shape::Pill);
+            place(m_doNotDisturb, {colX(2), y, half, cell});
+        }
+        y += rowStep;
     }
+
     for (TileSlider *slider : {m_brightness, m_sound}) {
         if (!slider->isVisible())
             continue;
         const double height = slider->heightForWidth(kSeparateWidth);
-        slider->setGeometry({0, y, kSeparateWidth, height});
+        place(slider, {0, y, kSeparateWidth, height});
         y += height + gap;
     }
-
-    double x = 0;
-    for (CardItem *circle : circles()) {
-        circle->setGeometry({x, y, cell, cell});
-        x += cell + gap;
-    }
+    return y - gap;
 }
 
 double ControlCenterView::radiusOf(const ui::View *module) const
@@ -355,10 +450,15 @@ double ControlCenterView::radiusOf(const ui::View *module) const
         return panel::tileRadius();
     if (module == m_users)
         return module->geometry().height / 2;
-    if (module != m_media && module != m_brightness && module != m_sound)
+    if (isCircularModule(module))
         return panel::kModuleCell / 2;
     const double radius = module == m_media ? panel::mediaRadius() : panel::moduleRadius();
     return std::min(radius, module->geometry().height / 2);
+}
+
+bool ControlCenterView::isCircularModule(const ui::View *module) const
+{
+    return module != m_media && module != m_brightness && module != m_sound;
 }
 
 render::GlassParams ControlCenterView::glassOf(const ui::View *module) const
@@ -396,11 +496,11 @@ void ControlCenterView::appendGlass(std::vector<render::BackdropItem> &items, fl
     for (const CardItem *pill : pills())
         add(pill, true);
     add(m_media, false);
+    for (const CardItem *circle : circles())
+        add(circle, true);
     add(m_displayCard, true);
     add(m_brightness, false);
     add(m_sound, false);
-    for (const CardItem *circle : circles())
-        add(circle, true);
 }
 
 double ControlCenterView::layoutHeight() const
@@ -574,7 +674,10 @@ void ControlCenterPager::slideTo(double target)
         m_tween = std::make_unique<ui::Animation>(window());
         m_tween->setDuration(status_panel::kHeightDuration);
         m_tween->setEasing(ui::Animation::Easing::Linear);
-        m_tween->onUpdate = [this](double t) { setProgress(m_from + (m_target - m_from) * panel::glide(t)); };
+        m_tween->onUpdate = [this](double t) {
+            const double eased = panel::cubicBezier(0.30, 0.28, 0.22, 1.0, t);
+            setProgress(m_from + (m_target - m_from) * eased);
+        };
         m_tween->onFinished = [this] { settle(); };
     }
     m_tween->stop();
@@ -699,9 +802,18 @@ void ControlCenterPager::layoutGrowing()
     const ui::RectF sheet = sheetRect();
     m_sheet->setGeometry({snapped(sheet.x), snapped(sheet.y), snapped(sheet.width), snapped(sheet.height)});
     m_sheet->setChildClipRadius(sheetRadius());
-    m_detail->setGeometry({0, 0, windowWidth(), std::max(1.0, std::ceil(m_detail->shownBottom()))});
+    const double detailWidth = windowWidth();
+    const double detailH = std::max(1.0, std::ceil(m_detail->shownBottom()));
+    m_detail->setGeometry({0, 0, detailWidth, detailH});
     m_detail->setOpacity(ramp(kContentFrom, kContentTo, m_progress));
-    m_detail->setTransform({});
+    if (m_main->isSeparate() && m_progress < 1) {
+        const double minScale = std::max(0.55, sourceRect().width / std::max(1.0, detailWidth));
+        const double contentScale = lerp(minScale, 1.0, m_progress);
+        const ui::PointF offset((sheet.width - detailWidth) * 0.5, (sheet.height - detailH) * 0.5);
+        m_detail->setTransform({offset, contentScale});
+    } else {
+        m_detail->setTransform({});
+    }
 }
 
 void ControlCenterPager::layout()
@@ -767,6 +879,8 @@ void ControlCenterPager::appendGrowingGlass(std::vector<render::BackdropItem> &i
     page.rect = base::RectF(snapped(start.x), snapped(start.y), snapped(end.x - start.x), snapped(end.y - start.y));
     page.radius = sheetRadius();
     page.opacity = float(grows ? 1.0 : m_progress);
+    if (grows && m_main->isSeparate() && m_main->isCircularModule(m_source))
+        page.cornerContinuity = float(m_progress);
     const std::optional<PresenceStyle> &style = shellStyle().controlCenter.presence;
     items.push_back(presentItem(page, between(grows ? m_main->glassOf(m_source) : panel::moduleGlass(),
                                               panel::controlCenterGlass(), m_progress),

@@ -266,6 +266,66 @@ void PanelRow::pointerRelease(const ui::PointerEvent &event)
         onClicked();
 }
 
+class StatusPanelView::BackButton final : public ui::View
+{
+public:
+    static constexpr double kSize = 26;
+    static constexpr double kIconSize = 12;
+
+    BackButton()
+    {
+        m_icon = addChild<ui::Icon>("chevron-left-small", kIconSize);
+        setTracksHover(true);
+    }
+
+    std::function<void()> onClicked;
+
+    ui::SizeF sizeHint() const override { return {kSize, kSize}; }
+    bool acceptsPointer() const override { return true; }
+
+protected:
+    void layout() override
+    {
+        m_icon->setSize(kIconSize);
+        m_icon->setColor(panel::palette(this).text);
+        m_icon->setGeometry({(geometry().width - kIconSize) / 2, (geometry().height - kIconSize) / 2,
+                             kIconSize, kIconSize});
+    }
+
+    void paint(ui::Painter &painter) override
+    {
+        const ui::Color surface = panel::statusSurfaceColor(this);
+        const ui::Color fill = m_pressed ? panel::on(surface, panel::isDark(surface) ? 0.24 : 0.16)
+                                         : isHovered() ? panel::on(surface, panel::isDark(surface) ? 0.16 : 0.10)
+                                                       : panel::on(surface, panel::isDark(surface) ? 0.10 : 0.06);
+        painter.fillRoundedRect(localRect(), geometry().height / 2, fill);
+    }
+
+    void hoverChanged() override { requestPaint(); }
+
+    void pointerPress(const ui::PointerEvent &event) override
+    {
+        if (event.button != ui::MouseButton::Left)
+            return;
+        m_pressed = true;
+        requestPaint();
+    }
+
+    void pointerRelease(const ui::PointerEvent &event) override
+    {
+        if (event.button != ui::MouseButton::Left || !m_pressed)
+            return;
+        m_pressed = false;
+        requestPaint();
+        if (insideRect(localRect(), event.position) && onClicked)
+            onClicked();
+    }
+
+private:
+    ui::Icon *m_icon;
+    bool m_pressed = false;
+};
+
 class StatusPanelView::SettingsLink final : public ui::View
 {
 public:
@@ -354,6 +414,12 @@ StatusPanelView::StatusPanelView(std::string title, std::string settingsText, st
     m_clip = addChild<ui::View>();
     m_clip->setClipsChildren(true);
     m_body = m_clip->addChild<ui::View>();
+    m_back = addChild<BackButton>();
+    m_back->setVisible(false);
+    m_back->onClicked = [this] {
+        if (onBackRequested)
+            onBackRequested();
+    };
     m_title = m_clip->addChild<ui::Label>(std::move(title));
     m_title->setFontSize(kTitleFontSize);
     // Beside separate modules a page's title is as heavy as theirs are.
@@ -376,6 +442,11 @@ StatusPanelView::~StatusPanelView() = default;
 ui::View *StatusPanelView::settingsLink() const
 {
     return m_link;
+}
+
+ui::View *StatusPanelView::backButton() const
+{
+    return m_back;
 }
 
 const std::string &StatusPanelView::settingsText() const
@@ -548,14 +619,22 @@ void StatusPanelView::layout()
     const double footer = footerTop();
     m_clip->setGeometry({0, kContentPadding, panelWidth(), std::max(0.0, footer - kContentPadding)});
 
-    const double headerX = kHorizontalPadding;
+    double headerX = kHorizontalPadding;
     double headerRight = panelWidth() - kHorizontalPadding;
+    const double titleCapCenter = snapToDevice(snapToDevice(textBaseline, scale) - m_title->capHeight() / 2, scale);
+    const bool showBack = bool(onBackRequested);
+    m_back->setVisible(showBack);
+    if (showBack) {
+        const double size = BackButton::kSize;
+        m_back->setGeometry({headerX - 2, kContentPadding + snapToDevice(titleCapCenter - size / 2, scale),
+                             size, size});
+        headerX += size + kRowSpacing - 2;
+    }
     if (m_accessory) {
         const ui::SizeF size = m_accessory->sizeHint();
-        const double capCenter = snapToDevice(snapToDevice(textBaseline, scale) - m_title->capHeight() / 2, scale);
         // In the panel's coordinates, outside the clip, which would cut its
         // top.
-        m_accessory->setGeometry({headerRight - size.width, kContentPadding + capCenter - size.height / 2,
+        m_accessory->setGeometry({headerRight - size.width, kContentPadding + titleCapCenter - size.height / 2,
                                   size.width, size.height});
         headerRight -= size.width + kSectionSpacing;
     }

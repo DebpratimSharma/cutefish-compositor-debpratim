@@ -674,6 +674,8 @@ TEST_F(ShellStyleComponentsTest, ALookHangsTheOsdUnderItsBarItemAsAModule)
 {
     using Item = shell::MenuBarLevelItems::Item;
     ShellStyle style = hung();
+    style.controlCenter.modules = ModulesStyle::Grouped;
+    style.controlCenter.knob = KnobStyle::Solid;
     style.controlCenter.module.refraction = 20;
     style.controlCenter.moduleRadius = 22;
     restyle(style);
@@ -985,6 +987,8 @@ void ShellStyleComponentsTest::checkHungOsdPointer(bool withPresenceAndLens)
     if (withPresenceAndLens) {
         style.osd.presence = presence();
         style.controlCenter.knob = KnobStyle::Lens;
+    } else {
+        style.controlCenter.knob = KnobStyle::Solid;
     }
     restyle(style);
     auto levels = std::make_unique<SteppedLevels>();

@@ -678,6 +678,7 @@ void ControlCenter::showDetail(std::unique_ptr<StatusPanelView> page)
         return;
     page->setRowRadius(rowRadius(true));
     page->onCloseRequested = [this] { close(Panel::ControlCenter); };
+    page->onBackRequested = [this] { escape(Panel::ControlCenter); };
     page->setMaximumHeight(detailMaximumHeight());
     StatusPanelView *shown = page.get();
     open.pager->showDetail(std::move(page));
@@ -721,6 +722,7 @@ void ControlCenter::close(Panel panel)
         open.pager->onGlassChanged = nullptr;
         if (StatusPanelView *detail = open.pager->detailPage()) {
             detail->onCloseRequested = nullptr;
+            detail->onBackRequested = nullptr;
             if (auto *network = dynamic_cast<NetworkPanel *>(detail))
                 network->setShownForScans(false);
         }

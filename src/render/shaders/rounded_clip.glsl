@@ -10,16 +10,23 @@ uniform float uOutlineWidth;
 uniform float uContinuousCorners;
 
 vec2 cornerExtent(vec2 radius, vec2 halfSize) {
-    if (uContinuousCorners < 0.5)
+    float c = clamp(uContinuousCorners, 0.0, 1.0);
+    if (c <= 0.001)
         return clamp(radius, vec2(0.0), halfSize);
-    return clamp(radius * 1.5, vec2(0.0), halfSize);
+    if (c >= 0.999)
+        return clamp(radius * 1.5, vec2(0.0), halfSize);
+    return mix(clamp(radius, vec2(0.0), halfSize), clamp(radius * 1.5, vec2(0.0), halfSize), c);
 }
 
 // Outward gradient of the corner's distance field at q = corner / r.
 vec2 cornerNormal(vec2 q, vec2 r) {
-    if (uContinuousCorners < 0.5)
+    float c = clamp(uContinuousCorners, 0.0, 1.0);
+    if (c <= 0.001)
         return normalize(q / r);
-    return normalize(q * q / r);
+    if (c >= 0.999)
+        return normalize(q * q / r);
+    float k = mix(2.0, 3.0, c);
+    return normalize(pow(max(q, vec2(1e-5)), vec2(k - 1.0)) / r);
 }
 
 float roundedDistance(vec2 p, vec4 bounds, vec2 radius) {
@@ -30,13 +37,21 @@ float roundedDistance(vec2 p, vec4 bounds, vec2 radius) {
     if (min(r.x, r.y) <= 0.0 || min(d.x, d.y) <= 0.0)
         return max(edge.x, edge.y);
     vec2 q = d / r;
-    if (uContinuousCorners < 0.5) {
+    float c = clamp(uContinuousCorners, 0.0, 1.0);
+    if (c <= 0.001) {
         // Exact for a circle; the first-order ellipse distance under scaling.
         float l = length(q);
         return (l - 1.0) * l / length(q / r);
     }
-    float l = pow(dot(q * q, q), 1.0 / 3.0);
-    return (l - 1.0) * l * l / length(q * q / r);
+    if (c >= 0.999) {
+        float l = pow(dot(q * q, q), 1.0 / 3.0);
+        return (l - 1.0) * l * l / length(q * q / r);
+    }
+    float k = mix(2.0, 3.0, c);
+    vec2 qk = pow(max(q, vec2(1e-5)), vec2(k));
+    float l = pow(qk.x + qk.y, 1.0 / k);
+    vec2 grad = pow(max(q, vec2(1e-5)), vec2(k - 1.0)) / r;
+    return (l - 1.0) * pow(max(l, 1e-5), k - 1.0) / length(grad);
 }
 
 float tangentCoverage(vec2 p, vec4 bounds, vec2 radius, float inset, float pixelSize) {

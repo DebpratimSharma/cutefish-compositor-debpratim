@@ -164,6 +164,8 @@ struct FrostStyle
     std::optional<double> spread;
     // How much it darkens what lies behind it, from 0 to 1.
     std::optional<double> shade;
+    // Logical pixels it feathers inward from the outer edge of the modules.
+    std::optional<double> inset;
 
     bool operator==(const FrostStyle &) const = default;
 };
@@ -216,7 +218,7 @@ struct ComponentStyle
 
 struct ControlCenterStyle : ComponentStyle
 {
-    ModulesStyle modules = ModulesStyle::Grouped;
+    ModulesStyle modules = ModulesStyle::Separate;
     // A separate module's glass, over the Control Center's own material.
     GlassMaterial module;
     // The media module's glass, over a separate module's: it is the largest,
@@ -228,8 +230,8 @@ struct ControlCenterStyle : ComponentStyle
     // The media module's; unset, the other modules'.
     std::optional<double> mediaRadius;
     FrostStyle frost;
-    DetailsStyle details = DetailsStyle::Slide;
-    KnobStyle knob = KnobStyle::Solid;
+    DetailsStyle details = DetailsStyle::FromModule;
+    KnobStyle knob = KnobStyle::Lens;
     PanelAppearance appearance = PanelAppearance::Follow;
     ModuleOnStyle moduleOn = ModuleOnStyle::Accent;
     // Over the palette, under the light and the dark appearance; kept dark,

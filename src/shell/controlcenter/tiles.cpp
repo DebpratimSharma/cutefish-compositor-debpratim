@@ -5,10 +5,18 @@
 #include "shell/controlcenter/tiles.h"
 
 #include <algorithm>
+#include <array>
 #include <chrono>
 #include <cmath>
+#include <filesystem>
+#include <fstream>
+#include <string_view>
 
+#include "base/hash.h"
 #include "base/i18n.h"
+#include "base/paths.h"
+#include "base/process.h"
+#include "base/strings.h"
 #include "base/url.h"
 #include "shell/controlcenter/panel_style.h"
 #include "shell/shell_style.h"
@@ -473,7 +481,9 @@ MediaTile::MediaTile()
 {
     m_cover = addChild<SvgIcon>();
     m_art = addChild<ui::ImageView>();
-    m_art->setFillMode(ui::ImageView::FillMode::PreserveAspectFit);
+    m_art->setFillMode(ui::ImageView::FillMode::PreserveAspectCrop);
+    m_art->setSmooth(true);
+    m_art->setMipmap(true);
     m_art->setCornerRadius(ui::Theme::current().smallRadius, ui::Corners::Continuous);
     m_art->setVisible(false);
     m_art->onStatusChanged = [this](ui::ImageView::Status status) {
@@ -503,6 +513,156 @@ MediaTile::MediaTile()
             onNext();
     };
     setState({});
+}
+
+MediaTile::~MediaTile() = default;
+
+namespace {
+
+std::optional<std::string> decodeBase64(std::string_view input)
+{
+    static constexpr std::array<int8_t, 256> kTable = [] {
+        std::array<int8_t, 256> table {};
+        table.fill(-1);
+        for (int i = 0; i < 26; ++i) {
+            table[size_t('A' + i)] = int8_t(i);
+            table[size_t('a' + i)] = int8_t(26 + i);
+        }
+        for (int i = 0; i < 10; ++i)
+            table[size_t('0' + i)] = int8_t(52 + i);
+        table[size_t('+')] = 62;
+        table[size_t('/')] = 63;
+        table[size_t('-')] = 62;
+        table[size_t('_')] = 63;
+        return table;
+    }();
+
+    std::string out;
+    out.reserve((input.size() * 3) / 4);
+    uint32_t accum = 0;
+    int bits = 0;
+    for (const char ch : input) {
+        if (ch == '=')
+            break;
+        if (ch == ' ' || ch == '\t' || ch == '\r' || ch == '\n')
+            continue;
+        const int8_t val = kTable[static_cast<uint8_t>(ch)];
+        if (val < 0)
+            return std::nullopt;
+        accum = (accum << 6) | uint32_t(val);
+        bits += 6;
+        if (bits >= 8) {
+            bits -= 8;
+            out.push_back(char((accum >> bits) & 0xFF));
+        }
+    }
+    return out;
+}
+
+std::string artCacheFile(std::string_view url)
+{
+    return base::paths::cacheHome() + "/cutefish/mpris-art/"
+            + base::CryptographicHash::hashHex(url, base::CryptographicHash::Algorithm::Sha256);
+}
+
+bool writeCacheFile(const std::string &path, const std::string &bytes)
+{
+    if (bytes.empty())
+        return false;
+    std::error_code error;
+    const std::filesystem::path target(path);
+    std::filesystem::create_directories(target.parent_path(), error);
+    if (error)
+        return false;
+    const std::string tmp = path + ".tmp";
+    {
+        std::ofstream out(tmp, std::ios::binary | std::ios::trunc);
+        if (!out)
+            return false;
+        out.write(bytes.data(), std::streamsize(bytes.size()));
+        if (!out)
+            return false;
+    }
+    std::filesystem::rename(tmp, target, error);
+    if (error) {
+        std::filesystem::remove(tmp, error);
+        return false;
+    }
+    return true;
+}
+
+} // namespace
+
+void MediaTile::setArtSource(const std::string &path)
+{
+    if (path == m_art->source())
+        return;
+    m_artReady = false;
+    m_art->setVisible(false);
+    m_cover->setVisible(true);
+    m_art->setSource(path);
+}
+
+void MediaTile::fetchRemoteArtwork(const std::string &url)
+{
+    const std::string cachePath = artCacheFile(url);
+    std::error_code error;
+    if (std::filesystem::is_regular_file(cachePath, error) && std::filesystem::file_size(cachePath, error) > 0) {
+        setArtSource(cachePath);
+        return;
+    }
+
+    setArtSource({});
+
+    if (base::strings::startsWith(url, "data:", base::strings::CaseSensitivity::Insensitive)) {
+        const size_t comma = url.find(',');
+        if (comma == std::string::npos)
+            return;
+        const std::string_view meta(url.data(), comma);
+        if (!base::strings::endsWith(meta, ";base64", base::strings::CaseSensitivity::Insensitive))
+            return;
+        const std::string encoded = url.substr(comma + 1);
+        m_artJob = base::runInThread(
+                [encoded, cachePath]() -> std::string {
+                    const std::optional<std::string> bytes = decodeBase64(encoded);
+                    if (!bytes || !writeCacheFile(cachePath, *bytes))
+                        return {};
+                    return cachePath;
+                },
+                [this, url](std::string resolved) {
+                    if (m_artUrl == url && !resolved.empty())
+                        setArtSource(resolved);
+                });
+        return;
+    }
+
+    const std::string curl = base::paths::findExecutable("curl");
+    if (curl.empty())
+        return;
+    std::filesystem::create_directories(std::filesystem::path(cachePath).parent_path(), error);
+    if (error)
+        return;
+    const std::string tmp = cachePath + ".part";
+    std::filesystem::remove(tmp, error);
+    auto process = std::make_unique<base::Process>();
+    process->onFinished = [this, url, cachePath, tmp](int exitCode, bool crashed) {
+        std::error_code err;
+        if (exitCode == 0 && !crashed && std::filesystem::is_regular_file(tmp, err)
+            && std::filesystem::file_size(tmp, err) > 0) {
+            std::filesystem::rename(tmp, cachePath, err);
+            if (!err && m_artUrl == url)
+                setArtSource(cachePath);
+            else
+                std::filesystem::remove(tmp, err);
+        } else {
+            std::filesystem::remove(tmp, err);
+        }
+    };
+    if (!process->start(curl, {"--silent", "--fail", "--location", "--max-time", "8", "--max-filesize", "8388608",
+                               "--output", tmp, "--", url})) {
+        return;
+    }
+    m_artProcess = std::move(process);
 }
 
 void MediaTile::setState(const MediaState &state)
@@ -543,19 +703,25 @@ void MediaTile::updateArtwork()
     setControl(m_previous, "media-skip-backward-symbolic");
     setControl(m_play, m_state.playing ? "media-playback-pause-symbolic" : "media-playback-start-symbolic");
     setControl(m_next, "media-skip-forward-symbolic");
-    if (m_square)
+    if (m_square || panel::separateModules())
         m_title->setColor(panel::moduleTextColor(this));
 
-    std::string path;
-    if (m_state.hasPlayer && base::url::isLocalFile(m_state.artUrl))
-        path = base::url::toLocalFile(m_state.artUrl).value_or(std::string());
-    else if (m_state.hasPlayer && m_state.artUrl.starts_with("/"))
-        path = m_state.artUrl;
-    if (path != m_art->source()) {
-        m_artReady = false;
-        m_art->setVisible(false);
-        m_cover->setVisible(true);
-        m_art->setSource(path);
+    const std::string desiredUrl = m_state.hasPlayer ? m_state.artUrl : std::string();
+    if (desiredUrl != m_artUrl) {
+        m_artJob.cancel();
+        m_artProcess.reset();
+        m_artUrl = desiredUrl;
+        if (base::url::isLocalFile(m_artUrl)) {
+            setArtSource(base::url::toLocalFile(m_artUrl).value_or(std::string()));
+        } else if (m_artUrl.starts_with("/")) {
+            setArtSource(m_artUrl);
+        } else if (base::strings::startsWith(m_artUrl, "http://", base::strings::CaseSensitivity::Insensitive)
+                   || base::strings::startsWith(m_artUrl, "https://", base::strings::CaseSensitivity::Insensitive)
+                   || base::strings::startsWith(m_artUrl, "data:", base::strings::CaseSensitivity::Insensitive)) {
+            fetchRemoteArtwork(m_artUrl);
+        } else {
+            setArtSource({});
+        }
     }
 }
 
@@ -572,7 +738,7 @@ void MediaTile::setSquare(bool square)
 // One gap inside the module's corner, so the cover's follows it.
 static double squareArtRadius()
 {
-    return std::max(0.0, panel::mediaRadius() - MediaTile::kSquarePadding);
+    return std::max(ui::Theme::current().smallRadius, panel::mediaRadius() - MediaTile::kSquarePadding);
 }
 
 void MediaTile::layoutStacked()
@@ -604,6 +770,7 @@ void MediaTile::layoutStacked()
                                                            CardItem::kHeight - 2 * padding);
     const ui::RectF art {padding, padding, artSize, artSize};
     m_cover->setGeometry(art);
+    m_art->setSourceSize({art.width, art.height});
     m_art->setGeometry(art);
     m_art->setCornerRadius(m_square ? squareArtRadius() : theme.smallRadius, ui::Corners::Continuous);
 
@@ -640,6 +807,7 @@ void MediaTile::layout()
     const double content = std::max(0.0, geometry().height - 2 * padding);
     const ui::RectF art {padding, padding, content, content};
     m_cover->setGeometry(art);
+    m_art->setSourceSize({art.width, art.height});
     m_art->setGeometry(art);
 
     const double iconInset = (kButtonSize - kButtonSize * 0.75) / 2;

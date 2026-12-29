@@ -676,8 +676,8 @@ void BackdropFilter::draw(Renderer &renderer, const base::RectF &exactLens, int 
 
     Texture *frosted = nullptr;
     base::Size frostSize;
-    const bool frostShown = glass.enabled && glass.auraSigma > 0.0f && glass.auraSpread > 0.0f && !items.empty()
-            && !opaque;
+    const bool frostShown = glass.enabled && glass.auraSigma > 0.0f
+            && (glass.auraSpread > 0.0f || glass.auraInset > 0.0f) && !items.empty() && !opaque;
     if (frostShown && glass.auraOpacity <= 0.001f) {
         // Unseen, it is not kept up either: made again once it shows.
         if (kept)
@@ -685,7 +685,7 @@ void BackdropFilter::draw(Renderer &renderer, const base::RectF &exactLens, int 
     } else if (frostShown) {
         Frost &frost = kept ? kept->frost : textures->frost;
         const float texelSigma = glass.auraSigma * float(scale) * float(reduced.width()) / float(coverage.width());
-        frosted = blurFrost(frost, texelSigma, !reused || redoing);
+        frosted = blurFrost(frost, texelSigma, !reused);
         frostSize = frost.size;
     }
 
@@ -701,6 +701,7 @@ void BackdropFilter::draw(Renderer &renderer, const base::RectF &exactLens, int 
     if (!glass.enabled) {
         glUniform1i(program.uniform("uAuraCount"), 0);
         glUniform1f(program.uniform("uAuraSpread"), 0);
+        glUniform1f(program.uniform("uAuraInset"), 0);
         glUniform4f(program.uniform("uFillTint"), glass.fillTint[0], glass.fillTint[1], glass.fillTint[2],
                     glass.fillTint[3]);
         glUniform1f(program.uniform("uFillMode"), float(glass.fillMode));
@@ -730,7 +731,8 @@ void BackdropFilter::draw(Renderer &renderer, const base::RectF &exactLens, int 
     if (!items.empty()) {
         const base::Rect targetRect(target.offset.toPoint(), target.oriented());
         const float auraSpread = float(glass.auraSpread * scale);
-        if (auraSpread > 0.0f && !opaque) {
+        const float auraInset = float(glass.auraInset * scale);
+        if ((auraSpread > 0.0f || auraInset > 0.0f) && !opaque) {
             float auraRects[24 * 4];
             float auraParams[24 * 2];
             int auraCount = 0;
@@ -755,24 +757,43 @@ void BackdropFilter::draw(Renderer &renderer, const base::RectF &exactLens, int 
                 ++auraCount;
             }
             if (glass.auraJoined && auraCount > 1) {
-                float left = auraRects[0], top = auraRects[1];
-                float right = left + auraRects[2], bottom = top + auraRects[3];
-                float radius = auraParams[0], opacity = auraParams[1];
-                for (int i = 1; i < auraCount; ++i) {
-                    left = std::min(left, auraRects[i * 4]);
-                    top = std::min(top, auraRects[i * 4 + 1]);
-                    right = std::max(right, auraRects[i * 4] + auraRects[i * 4 + 2]);
-                    bottom = std::max(bottom, auraRects[i * 4 + 1] + auraRects[i * 4 + 3]);
-                    radius = std::max(radius, auraParams[i * 2]);
-                    opacity = std::max(opacity, auraParams[i * 2 + 1]);
+                int groupCount = 0;
+                for (int i = 0; i < auraCount; ++i) {
+                    const float left = auraRects[i * 4];
+                    const float top = auraRects[i * 4 + 1];
+                    const float right = left + auraRects[i * 4 + 2];
+                    const float bottom = top + auraRects[i * 4 + 3];
+                    const float radius = auraParams[i * 2];
+                    const float opacity = auraParams[i * 2 + 1];
+                    int match = -1;
+                    for (int g = 0; g < groupCount; ++g) {
+                        if (std::abs(auraParams[g * 2 + 1] - opacity) <= 0.02f) {
+                            match = g;
+                            break;
+                        }
+                    }
+                    if (match < 0) {
+                        auraRects[groupCount * 4] = left;
+                        auraRects[groupCount * 4 + 1] = top;
+                        auraRects[groupCount * 4 + 2] = right - left;
+                        auraRects[groupCount * 4 + 3] = bottom - top;
+                        auraParams[groupCount * 2] = radius;
+                        auraParams[groupCount * 2 + 1] = opacity;
+                        ++groupCount;
+                    } else {
+                        const float gl = std::min(auraRects[match * 4], left);
+                        const float gt = std::min(auraRects[match * 4 + 1], top);
+                        const float gr = std::max(auraRects[match * 4] + auraRects[match * 4 + 2], right);
+                        const float gb = std::max(auraRects[match * 4 + 1] + auraRects[match * 4 + 3], bottom);
+                        auraRects[match * 4] = gl;
+                        auraRects[match * 4 + 1] = gt;
+                        auraRects[match * 4 + 2] = gr - gl;
+                        auraRects[match * 4 + 3] = gb - gt;
+                        auraParams[match * 2] = std::max(auraParams[match * 2], radius);
+                        auraParams[match * 2 + 1] = std::max(auraParams[match * 2 + 1], opacity);
+                    }
                 }
-                auraRects[0] = left;
-                auraRects[1] = top;
-                auraRects[2] = right - left;
-                auraRects[3] = bottom - top;
-                auraParams[0] = radius;
-                auraParams[1] = opacity;
-                auraCount = 1;
+                auraCount = groupCount;
             }
             if (auraCount > 0) {
                 Texture *auraSource = frosted ? frosted : result.get();
@@ -801,10 +822,13 @@ void BackdropFilter::draw(Renderer &renderer, const base::RectF &exactLens, int 
                 glUniform4f(m_blurMaskProgram.uniform("uFillColor"), 0, 0, 0, 0);
                 glUniform1i(m_blurMaskProgram.uniform("uAuraCount"), auraCount);
                 glUniform1f(m_blurMaskProgram.uniform("uAuraSpread"), auraSpread);
+                glUniform1f(m_blurMaskProgram.uniform("uAuraInset"), auraInset);
                 glUniform4fv(m_blurMaskProgram.uniform("uAuraRects"), auraCount, auraRects);
                 glUniform2fv(m_blurMaskProgram.uniform("uAuraParams"), auraCount, auraParams);
                 drawQuad(m_blurMaskProgram, auraSource, bounds, false);
                 glUniform1i(m_blurMaskProgram.uniform("uAuraCount"), 0);
+                glUniform1f(m_blurMaskProgram.uniform("uAuraSpread"), 0);
+                glUniform1f(m_blurMaskProgram.uniform("uAuraInset"), 0);
                 glUseProgram(program);
             }
         }
@@ -841,8 +865,13 @@ void BackdropFilter::draw(Renderer &renderer, const base::RectF &exactLens, int 
                                    coverage.size(), scale);
             }
             applyRoundedClip(program);
-            if (item.circular)
-                glUniform1f(program.uniform("uContinuousCorners"), 0.0f);
+            const bool customContinuity = item.circular || item.cornerContinuity >= 0.0f;
+            if (customContinuity) {
+                const float continuity = !continuousCorners() || item.circular
+                        ? 0.0f
+                        : std::clamp(item.cornerContinuity, 0.0f, 1.0f);
+                glUniform1f(program.uniform("uContinuousCorners"), continuity);
+            }
             glUniform4f(program.uniform("uSampleRect"),
                         float(item.rect.x() - coverage.x()) / coverage.width() * itemU,
                         float(item.rect.y() - coverage.y()) / coverage.height() * itemV,
@@ -854,7 +883,7 @@ void BackdropFilter::draw(Renderer &renderer, const base::RectF &exactLens, int 
             if (glass.enabled)
                 glUniform4f(program.uniform("uLens"), 0, 0, float(item.rect.width()), float(item.rect.height()));
             drawQuad(program, itemSource, item.rect, false);
-            if (item.circular)
+            if (customContinuity)
                 glUniform1f(program.uniform("uContinuousCorners"), continuousCorners() ? 1.0f : 0.0f);
         }
     } else {

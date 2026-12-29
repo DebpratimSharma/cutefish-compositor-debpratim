@@ -98,7 +98,7 @@ inline BackdropReach backdropReach(const GlassParams &glass, const std::vector<B
         own.chroma = item.glass->chroma;
         reach.shown = std::max(reach.shown, backdropReach(own, scale).shown);
     }
-    if (glass.auraSpread > 0 && glass.auraSigma > 0)
+    if ((glass.auraSpread > 0 || glass.auraInset > 0) && glass.auraSigma > 0)
         reach.shown = std::max(reach.shown, int(std::ceil(3 * glass.auraSigma)) + 1);
     return reach;
 }

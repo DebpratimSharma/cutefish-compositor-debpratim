@@ -138,6 +138,7 @@ protected:
         bar.reset();
         shell.reset();
         seat.shutdown();
+        shell::setShellStyle({});
     }
 
     // The panels animate on the frame times this clock gives them, so a busy
@@ -166,6 +167,15 @@ protected:
             frameTime += 16;
             frame();
         }
+    }
+
+    static ShellStyle groupedStyle()
+    {
+        ShellStyle style;
+        style.controlCenter.modules = ModulesStyle::Grouped;
+        style.controlCenter.details = DetailsStyle::Slide;
+        style.controlCenter.knob = KnobStyle::Solid;
+        return style;
     }
 
     static PresenceStyle presence()
@@ -254,6 +264,7 @@ protected:
 
 TEST_F(ControlCenterTest, TheControlCentreHangsBelowTheBarWithThePanelGlass)
 {
+    restyle(groupedStyle());
     int changes = 0;
     base::Subscription subscription = center->panelsChanged.connect([&] { ++changes; });
     center->openPanel(Panel::ControlCenter, bar.get(), item(178));
@@ -287,6 +298,7 @@ TEST_F(ControlCenterTest, TheControlCentreHangsBelowTheBarWithThePanelGlass)
 
 TEST_F(ControlCenterTest, CardsToggleTheirServices)
 {
+    restyle(groupedStyle());
     center->openPanel(Panel::ControlCenter, bar.get(), item(178));
     frame();
     shell::ControlCenterView *view = center->controlCenterView();
@@ -321,6 +333,7 @@ TEST_F(ControlCenterTest, CardsToggleTheirServices)
 
 TEST_F(ControlCenterTest, TheWifiBluetoothAndSoundTilesOpenTheirPanelsAsDetailPages)
 {
+    restyle(groupedStyle());
     using State = shell::WirelessNetwork::State;
     using Security = shell::WirelessNetwork::Security;
     services->networks = {network("Office 5G", State::Activated, Security::Password, "/c/1"),
@@ -427,6 +440,7 @@ TEST_F(ControlCenterTest, TheWifiBluetoothAndSoundTilesOpenTheirPanelsAsDetailPa
 
 TEST_F(ControlCenterTest, SlidersMoveTheLevelsAndTheMediaCardControlsThePlayer)
 {
+    restyle(groupedStyle());
     center->openPanel(Panel::ControlCenter, bar.get(), item(178));
     frame();
     shell::ControlCenterView *view = center->controlCenterView();
@@ -681,6 +695,7 @@ TEST_F(ControlCenterTest, ThePowerDialogConfirmsWithReturnAndCancelsWithEscape)
 
 TEST_F(ControlCenterTest, TheDeviceUsersTileShowsWhoUsesTheCamera)
 {
+    restyle(groupedStyle());
     center->openPanel(Panel::ControlCenter, bar.get(), item(178));
     frame();
     shell::ControlCenterView *view = center->controlCenterView();
@@ -730,7 +745,7 @@ TEST_F(ControlCenterTest, TheBarsItemsOpenEveryPanel)
 
 TEST_F(ControlCenterTest, TheControlCenterAndTheBarsPanelsTakeTheirOwnStyles)
 {
-    ShellStyle style;
+    ShellStyle style = groupedStyle();
     style.controlCenter.radius = 22;
     style.controlCenter.material.saturation = 1.6;
     style.menubarPanel.radius = 12;
@@ -888,6 +903,7 @@ TEST_F(ControlCenterTest, WithoutAPresenceTheControlCenterOpensWholeAndClosesAtO
 
 TEST_F(ControlCenterTest, WithAPresenceTheControlCentersGlassComesAndGoesAndItsWindowStaysUntilItHasGone)
 {
+    restyle(groupedStyle());
     center->openPanel(Panel::ControlCenter, bar.get(), item(178));
     frame();
     const render::GlassParams whole = center->popupWindow(Panel::ControlCenter)->surface()->glass();
@@ -895,7 +911,7 @@ TEST_F(ControlCenterTest, WithAPresenceTheControlCentersGlassComesAndGoesAndItsW
     test::runFor(std::chrono::milliseconds(5));
     const size_t windows = shell->windows().size();
 
-    ShellStyle style;
+    ShellStyle style = groupedStyle();
     style.controlCenter.presence = presence();
     restyle(style);
     int changes = 0;
@@ -1078,8 +1094,8 @@ TEST_F(ControlCenterTest, SeparateModulesAreEachTheirOwnGlassOnAGrid)
     EXPECT_EQ(0, glass.auraSpread);
     EXPECT_NE(wm::StackingLayer::UnderPanel, wm::layerFor(window->wmWindow()));
 
-    // Wi-Fi and Bluetooth as pills beside the media square, the two sliders,
-    // and a row of circles.
+    // Wi-Fi and Bluetooth as pills beside the media square, the row of
+    // toggles, and the Display and Sound sliders at the bottom.
     const double slider = view->soundSlider()->geometry().height;
     const std::vector<render::BackdropItem> &items = window->surface()->backgroundBlurItems();
     ASSERT_EQ(9u, items.size());
@@ -1091,18 +1107,18 @@ TEST_F(ControlCenterTest, SeparateModulesAreEachTheirOwnGlassOnAGrid)
     EXPECT_EQ(base::RectF(152, 0, 140, 140), items[2].rect);
     EXPECT_EQ(16, items[2].radius);
     EXPECT_FALSE(items[2].circular);
-    EXPECT_EQ(base::RectF(0, 152, 292, slider), items[3].rect);
-    EXPECT_EQ(base::RectF(0, 152 + slider + 12, 292, slider), items[4].rect);
-    EXPECT_EQ(16, items[4].radius);
-    const double row = 152 + 2 * (slider + 12);
-    for (size_t i = 5; i < 9; ++i) {
-        EXPECT_EQ(base::RectF((i - 5) * 76.0, row, 64, 64), items[i].rect) << i;
+    for (size_t i = 3; i < 7; ++i) {
+        EXPECT_EQ(base::RectF((i - 3) * 76.0, 152, 64, 64), items[i].rect) << i;
         EXPECT_EQ(32, items[i].radius);
         EXPECT_TRUE(items[i].circular);
     }
-    EXPECT_EQ(row + 64, bounds.height());
-    EXPECT_EQ(view->darkModeCard()->mapToWindow({0, 0}).x, items[5].rect.x());
-    EXPECT_EQ(view->microphoneCard()->mapToWindow({0, 0}).x, items[8].rect.x());
+    const double sliders = 152 + 64 + 12;
+    EXPECT_EQ(base::RectF(0, sliders, 292, slider), items[7].rect);
+    EXPECT_EQ(base::RectF(0, sliders + slider + 12, 292, slider), items[8].rect);
+    EXPECT_EQ(16, items[8].radius);
+    EXPECT_EQ(sliders + 2 * slider + 12, bounds.height());
+    EXPECT_EQ(view->darkModeCard()->mapToWindow({0, 0}).x, items[3].rect.x());
+    EXPECT_EQ(view->microphoneCard()->mapToWindow({0, 0}).x, items[6].rect.x());
     // Each wears the Control Center's own glass until the look gives the
     // modules one.
     const render::GlassParams panelGlass =
@@ -1157,13 +1173,13 @@ TEST_F(ControlCenterTest, SeparateModulesAreEachTheirOwnGlassOnAGrid)
             result.push_back(item.radius);
         return result;
     };
-    EXPECT_EQ((std::vector<double> {32, 32, 22, 22, 22, 32, 32, 32, 32}), radii());
+    EXPECT_EQ((std::vector<double> {32, 32, 22, 32, 32, 32, 32, 22, 22}), radii());
     style.controlCenter.mediaRadius = 28;
     restyle(style);
-    EXPECT_EQ((std::vector<double> {32, 32, 28, 22, 22, 32, 32, 32, 32}), radii());
+    EXPECT_EQ((std::vector<double> {32, 32, 28, 32, 32, 32, 32, 22, 22}), radii());
     style.controlCenter.moduleRadius.reset();
     restyle(style);
-    EXPECT_EQ((std::vector<double> {32, 32, 28, 16, 16, 32, 32, 32, 32}), radii());
+    EXPECT_EQ((std::vector<double> {32, 32, 28, 32, 32, 32, 32, 16, 16}), radii());
 
     // Without wireless hardware Bluetooth's pill moves up; the square stays.
     services->hardware = false;
@@ -1295,7 +1311,7 @@ TEST_F(ControlCenterTest, SeparateModulesDrawTheirContentsAtTheirOwnSizes)
     center->closePanels();
 
     // Grouped, a page keeps its plain link and its capsule slider.
-    restyle({});
+    restyle(groupedStyle());
     center->openPanel(Panel::Volume, bar.get(), item(293));
     frame();
     auto *panel = dynamic_cast<shell::VolumePanel *>(center->statusPanel(Panel::Volume));
@@ -1353,7 +1369,7 @@ TEST_F(ControlCenterTest, GroupedModulesDrawNoGlassOfTheirOwn)
 {
     // Module and frost values alone change nothing: the modules stay tiles
     // on the one panel.
-    ShellStyle style;
+    ShellStyle style = groupedStyle();
     style.controlCenter.module.refraction = 20;
     style.controlCenter.frost = {2.0, 120.0, 0.1};
     restyle(style);
@@ -1621,6 +1637,7 @@ TEST_F(ControlCenterTest, AFrostGivesSeparateModulesRoomToFadeOutIn)
 
 TEST_F(ControlCenterTest, ChangingHowTheModulesAreDrawnClosesTheControlCenter)
 {
+    restyle(groupedStyle());
     center->openPanel(Panel::ControlCenter, bar.get(), item(178));
     frame();
     ShellStyle style;
@@ -1631,7 +1648,7 @@ TEST_F(ControlCenterTest, ChangingHowTheModulesAreDrawnClosesTheControlCenter)
     center->openPanel(Panel::ControlCenter, bar.get(), item(178));
     frame();
     EXPECT_EQ(292, center->popupWindow(Panel::ControlCenter)->drawnBounds().width());
-    restyle({});
+    restyle(groupedStyle());
     test::runFor(std::chrono::milliseconds(5));
     EXPECT_FALSE(center->isOpen(Panel::ControlCenter));
 }
@@ -1704,6 +1721,7 @@ TEST_F(ControlCenterTest, ADetailPageSlidesOverSeparateModulesOnThePanelsGlass)
 {
     ShellStyle style;
     style.controlCenter.modules = ModulesStyle::Separate;
+    style.controlCenter.details = DetailsStyle::Slide;
     style.controlCenter.radius = 20;
     style.controlCenter.module.refraction = 20;
     restyle(style);
@@ -1753,7 +1771,7 @@ TEST_F(ControlCenterTest, ADetailPageSlidesOverSeparateModulesOnThePanelsGlass)
 
 TEST_F(ControlCenterTest, ADetailPageGrowsOutOfItsTileOnTheOnePanel)
 {
-    ShellStyle style;
+    ShellStyle style = groupedStyle();
     style.controlCenter.details = DetailsStyle::FromModule;
     restyle(style);
     center->openPanel(Panel::ControlCenter, bar.get(), item(178));
@@ -1927,6 +1945,7 @@ TEST_F(ControlCenterTest, ADetailPageGrowsOutOfItsSeparateModulesGlass)
 
 TEST_F(ControlCenterTest, AHeldSliderKnobStaysSolidUntilTheLookLiftsItIntoALens)
 {
+    restyle(groupedStyle());
     center->openPanel(Panel::ControlCenter, bar.get(), item(178));
     frame();
     shell::LevelSlider *slider = center->controlCenterView()->soundSlider()->slider();
@@ -1940,7 +1959,7 @@ TEST_F(ControlCenterTest, AHeldSliderKnobStaysSolidUntilTheLookLiftsItIntoALens)
     release();
     frames(std::chrono::milliseconds(300));
 
-    ShellStyle style;
+    ShellStyle style = groupedStyle();
     style.controlCenter.knob = KnobStyle::Lens;
     restyle(style);
     ASSERT_TRUE(center->isOpen(Panel::ControlCenter));
@@ -2022,6 +2041,7 @@ TEST_F(ControlCenterTest, GoingLetsGoOfAHeldSliderAndItsLens)
 
 TEST_F(ControlCenterTest, DefaultPanelFollowsDeviceChangesWhileOpen)
 {
+    restyle(groupedStyle());
     using Ethernet = shell::NetworkDevices::Ethernet;
     services->mediaState.hasPlayer = true;
     services->mediaState.playing = true;
@@ -2153,4 +2173,98 @@ TEST_F(ControlCenterTest, SwitchesExternalDisplayModesFromDisplayPanel)
     frame();
     EXPECT_EQ("internal-only", services->requestedDisplayMode);
     EXPECT_TRUE(panel->modeRows()[3]->isActive());
+}
+
+TEST_F(ControlCenterTest, ControlCenterDesignSwitchesLiveBetweenMacOSAndCutefish)
+{
+    center->openPanel(Panel::ControlCenter, bar.get(), item(178));
+    frame();
+    ASSERT_TRUE(center->isOpen(Panel::ControlCenter));
+    EXPECT_TRUE(center->controlCenterView()->isSeparate());
+    EXPECT_EQ(292, center->popupWindow(Panel::ControlCenter)->drawnBounds().width());
+
+    shell->setControlCenterDesign(shell::Shell::ControlCenterDesign::Cutefish);
+    test::runFor(std::chrono::milliseconds(5));
+    EXPECT_FALSE(center->isOpen(Panel::ControlCenter));
+    EXPECT_EQ(ModulesStyle::Grouped, shell::shellStyle().controlCenter.modules);
+    EXPECT_EQ(DetailsStyle::Slide, shell::shellStyle().controlCenter.details);
+    EXPECT_EQ(KnobStyle::Solid, shell::shellStyle().controlCenter.knob);
+
+    center->openPanel(Panel::ControlCenter, bar.get(), item(178));
+    frame();
+    ASSERT_TRUE(center->isOpen(Panel::ControlCenter));
+    EXPECT_FALSE(center->controlCenterView()->isSeparate());
+    EXPECT_EQ(330, center->popupWindow(Panel::ControlCenter)->drawnBounds().width());
+
+    shell->setControlCenterDesign(shell::Shell::ControlCenterDesign::MacOS);
+    test::runFor(std::chrono::milliseconds(5));
+    EXPECT_FALSE(center->isOpen(Panel::ControlCenter));
+    EXPECT_EQ(ModulesStyle::Separate, shell::shellStyle().controlCenter.modules);
+    EXPECT_EQ(DetailsStyle::FromModule, shell::shellStyle().controlCenter.details);
+    EXPECT_EQ(KnobStyle::Lens, shell::shellStyle().controlCenter.knob);
+    EXPECT_EQ(PanelAppearance::Follow, shell::shellStyle().controlCenter.appearance);
+    EXPECT_EQ(ModuleOnStyle::Accent, shell::shellStyle().controlCenter.moduleOn);
+    EXPECT_EQ(0.65, shell::shellStyle().controlCenter.material.rim);
+    EXPECT_EQ(GlassMaterial {}, shell::shellStyle().controlCenter.module);
+    EXPECT_EQ(20.0, shell::shellStyle().controlCenter.radius);
+    EXPECT_EQ(20.0, shell::shellStyle().controlCenter.moduleRadius);
+    EXPECT_EQ(20.0, shell::shellStyle().controlCenter.mediaRadius);
+
+    services->ethernet = shell::NetworkDevices::Ethernet::Connected;
+    services->bluetooth = true;
+    center->openPanel(Panel::ControlCenter, bar.get(), item(178));
+    frame();
+    ASSERT_TRUE(center->isOpen(Panel::ControlCenter));
+    shell::ControlCenterView *view = center->controlCenterView();
+    EXPECT_TRUE(view->isSeparate());
+    EXPECT_EQ(292, center->controlCenterPager()->geometry().width);
+    EXPECT_EQ(312, center->popupWindow(Panel::ControlCenter)->drawnBounds().width());
+    EXPECT_FLOAT_EQ(10.0f, center->popupWindow(Panel::ControlCenter)->surface()->glass().auraSpread);
+    EXPECT_FLOAT_EQ(0.0f, center->popupWindow(Panel::ControlCenter)->surface()->glass().auraInset);
+    // Active pills & toggles wear the system accent colour, matching native glass with rim border.
+    EXPECT_EQ(ui::Theme::current().highlight, shell::panel::moduleOnColor(view->bluetoothCard()));
+    EXPECT_EQ(ui::Theme::current().highlight, shell::panel::moduleOnColor(view->doNotDisturbCard()));
+    EXPECT_EQ(shell::panel::moduleGlass(),
+              *center->popupWindow(Panel::ControlCenter)->surface()->backgroundBlurItems()[0].glass);
+    EXPECT_FLOAT_EQ(shell::glassFixed(0.65),
+                    center->popupWindow(Panel::ControlCenter)->surface()->backgroundBlurItems()[0].glass->rim);
+    EXPECT_EQ(shell::CardItem::Shape::Pill, view->ethernetCard()->shape());
+    EXPECT_EQ(shell::CardItem::Shape::Pill, view->doNotDisturbCard()->shape());
+    EXPECT_GT(view->brightnessSlider()->geometry().y, view->doNotDisturbCard()->geometry().y);
+    EXPECT_GT(view->soundSlider()->geometry().y, view->brightnessSlider()->geometry().y);
+
+    // Detail submenu morphs smoothly from its pill and provides an unclipped top back button.
+    const base::PointF wifiText = centre(Panel::ControlCenter, view->wirelessCard());
+    click(wifiText.x() + 20, wifiText.y());
+    test::runFor(std::chrono::milliseconds(5));
+    shell::ControlCenterPager *pager = center->controlCenterPager();
+    ASSERT_TRUE(pager->isShowingDetail());
+    frames(std::chrono::milliseconds(16));
+    EXPECT_TRUE(pager->holdsMorphRoom());
+    {
+        const auto &items = center->popupWindow(Panel::ControlCenter)->surface()->backgroundBlurItems();
+        ASSERT_FALSE(items.empty());
+        EXPECT_GT(items.back().cornerContinuity, 0.0f);
+        EXPECT_LT(items.back().cornerContinuity, 1.0f);
+        EXPECT_FLOAT_EQ(float(pager->progress()), items.back().cornerContinuity);
+    }
+    frames(std::chrono::milliseconds(400));
+    shell::StatusPanelView *detail = pager->detailPage();
+    ASSERT_NE(nullptr, detail);
+    ASSERT_NE(nullptr, detail->backButton());
+    EXPECT_TRUE(detail->backButton()->isVisible());
+    EXPECT_GE(detail->backButton()->geometry().y, 0);
+    EXPECT_EQ(detail, detail->backButton()->parent());
+    clickView(Panel::ControlCenter, detail->backButton());
+    frames(std::chrono::milliseconds(100));
+    {
+        const auto &items = center->popupWindow(Panel::ControlCenter)->surface()->backgroundBlurItems();
+        ASSERT_FALSE(items.empty());
+        EXPECT_GT(items.back().cornerContinuity, 0.0f);
+        EXPECT_LT(items.back().cornerContinuity, 1.0f);
+        EXPECT_FLOAT_EQ(float(pager->progress()), items.back().cornerContinuity);
+    }
+    frames(std::chrono::milliseconds(400));
+    EXPECT_EQ(nullptr, pager->detailPage());
+    EXPECT_TRUE(center->isOpen(Panel::ControlCenter));
 }

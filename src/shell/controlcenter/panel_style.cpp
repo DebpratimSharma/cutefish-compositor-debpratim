@@ -187,10 +187,13 @@ render::GlassParams moduleBackdrop()
 {
     render::GlassParams glass = moduleGlass();
     const FrostStyle &frost = shellStyle().controlCenter.frost;
-    if (!frost.spread || *frost.spread <= 0 || render::opaqueBackdrop())
+    const double spread = frost.spread.value_or(0);
+    const double inset = frost.inset.value_or(0);
+    if ((spread <= 0 && inset <= 0) || render::opaqueBackdrop())
         return glass;
     // One field behind all the modules, which keep to their own blur.
-    glass.auraSpread = float(*frost.spread);
+    glass.auraSpread = float(spread);
+    glass.auraInset = float(inset);
     glass.auraSigma = frost.blur ? glassFixed(*frost.blur) : 0;
     glass.auraJoined = true;
     glass.itemsReadAura = false;

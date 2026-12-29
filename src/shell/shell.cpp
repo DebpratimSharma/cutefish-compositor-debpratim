@@ -83,6 +83,42 @@ public:
         setShellStyle({});
     }
 
+    void applyShellStyle()
+    {
+        // After the toolkit theme, so the components restyle in its colours.
+        ShellStyle style = m_theme ? m_theme->look().style : ShellStyle {};
+        switch (m_shell->controlCenterDesign()) {
+        case ControlCenterDesign::Default:
+            break;
+        case ControlCenterDesign::MacOS: {
+            ControlCenterStyle &cc = style.controlCenter;
+            cc.modules = ModulesStyle::Separate;
+            cc.details = DetailsStyle::FromModule;
+            cc.knob = KnobStyle::Lens;
+            if (!cc.material.rim)
+                cc.material.rim = 0.65;
+            if (!cc.radius)
+                cc.radius = 20.0;
+            if (!cc.moduleRadius)
+                cc.moduleRadius = 20.0;
+            if (!cc.mediaRadius)
+                cc.mediaRadius = 20.0;
+            if (cc.frost == FrostStyle {})
+                cc.frost = FrostStyle {std::nullopt, 10.0, 0.08, 20.0};
+            break;
+        }
+        case ControlCenterDesign::Cutefish:
+            style.controlCenter.modules = ModulesStyle::Grouped;
+            style.controlCenter.details = DetailsStyle::Slide;
+            style.controlCenter.knob = KnobStyle::Solid;
+            break;
+        }
+        if (style != shellStyle()) {
+            setShellStyle(style);
+            m_shell->styleChanged();
+        }
+    }
+
     void onThemeChanged() override
     {
         if (!m_appearance.isValid())
@@ -190,12 +226,7 @@ private:
         theme.fontPointSize = m_fontPointSize > 0 ? m_fontPointSize : 9;
         theme.continuousCorners = ui::Theme::current().continuousCorners;
         ui::Theme::setCurrent(theme);
-        // After the toolkit theme, so the components restyle in its colours.
-        const ShellStyle style = m_theme ? m_theme->look().style : ShellStyle {};
-        if (style != shellStyle()) {
-            setShellStyle(style);
-            m_shell->styleChanged();
-        }
+        applyShellStyle();
     }
 
     Shell *m_shell;
@@ -336,6 +367,15 @@ void Shell::openSettings(const std::vector<std::string> &arguments)
 void Shell::setApplications(std::unique_ptr<Applications> applications)
 {
     m_applications = std::move(applications);
+}
+
+void Shell::setControlCenterDesign(ControlCenterDesign design)
+{
+    if (m_controlCenterDesign == design)
+        return;
+    m_controlCenterDesign = design;
+    if (m_theme)
+        m_theme->applyShellStyle();
 }
 
 void Shell::setTaskWindows(std::unique_ptr<TaskWindows> windows)

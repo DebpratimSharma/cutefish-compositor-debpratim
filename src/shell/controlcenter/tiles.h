@@ -11,10 +11,15 @@
 #include <string>
 #include <vector>
 
+#include "base/thread_pool.h"
 #include "shell/controlcenter/control_center_services.h"
 #include "shell/controlcenter/panel_style.h"
 #include "ui/icon.h"
 #include "ui/view.h"
+
+namespace cutefish::base {
+class Process;
+} // namespace cutefish::base
 
 namespace cutefish::ui {
 class Animation;
@@ -199,6 +204,7 @@ public:
     static constexpr double kSquarePadding = 16;
 
     MediaTile();
+    ~MediaTile() override;
 
     // A square with the cover over the title and the buttons along the
     // bottom, rather than a row.
@@ -209,6 +215,7 @@ public:
     IconButton *playButton() const { return m_play; }
     IconButton *nextButton() const { return m_next; }
     SvgIcon *cover() const { return m_cover; }
+    ui::ImageView *artView() const { return m_art; }
     ui::Label *artistLabel() const { return m_artist; }
     ui::Label *titleLabel() const { return m_title; }
 
@@ -225,6 +232,8 @@ protected:
 
 private:
     void updateArtwork();
+    void setArtSource(const std::string &path);
+    void fetchRemoteArtwork(const std::string &url);
     void layoutStacked();
 
     MediaState m_state;
@@ -235,6 +244,9 @@ private:
     IconButton *m_previous;
     IconButton *m_play;
     IconButton *m_next;
+    std::string m_artUrl;
+    base::Job m_artJob;
+    std::unique_ptr<base::Process> m_artProcess;
     bool m_square = false;
     bool m_artReady = false;
 };

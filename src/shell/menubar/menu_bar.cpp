@@ -26,6 +26,7 @@ static const char *const kControlKeys[] = {"MenuBar/ShowWiFi", "MenuBar/ShowBatt
 static constexpr bool kControlDefaults[] = {true, true, true, false};
 static const char *const kBackgroundKey = "MenuBar/ShowBackground";
 static const char *const kDesktopGradientKey = "MenuBar/DesktopGradient";
+static const char *const kControlCenterStyleKey = "ControlCenter/Style";
 
 namespace {
 
@@ -34,6 +35,7 @@ struct LoadedSettings
     std::array<bool, std::size(kControlDefaults)> shown {};
     bool background = false;
     bool desktopGradient = false;
+    MenuBar::ControlCenterStyle controlCenterStyle = MenuBar::ControlCenterStyle::MacOS;
 };
 
 } // namespace
@@ -76,6 +78,9 @@ MenuBar::MenuBar(dbus::Connection *sessionBus, dbus::Connection *systemBus, Task
                     loaded.shown[i] = settings.boolValue(kControlKeys[i], kControlDefaults[i]);
                 loaded.background = settings.boolValue(kBackgroundKey, false);
                 loaded.desktopGradient = settings.boolValue(kDesktopGradientKey, false);
+                loaded.controlCenterStyle =
+                        controlCenterStyleFromName(settings.stringValue(kControlCenterStyleKey, "macos"))
+                                .value_or(ControlCenterStyle::MacOS);
                 return loaded;
             },
             [this](LoadedSettings loaded) {
@@ -95,6 +100,10 @@ MenuBar::MenuBar(dbus::Connection *sessionBus, dbus::Connection *systemBus, Task
                 if (!m_desktopGradientSet && loaded.desktopGradient != m_desktopGradient) {
                     m_desktopGradient = loaded.desktopGradient;
                     desktopGradientChanged();
+                }
+                if (!m_controlCenterStyleSet && loaded.controlCenterStyle != m_controlCenterStyle) {
+                    m_controlCenterStyle = loaded.controlCenterStyle;
+                    controlCenterStyleChanged();
                 }
             });
 }
@@ -124,6 +133,8 @@ bool MenuBar::registerServices()
                           dbus::ArgumentNames{{"shown"}, {}});
         object->addMethod("setDesktopGradient", [this](bool enabled) { setDesktopGradient(enabled); },
                           dbus::ArgumentNames{{"enabled"}, {}});
+        object->addMethod("setControlCenterStyle", [this](const std::string &style) { setControlCenterStyleName(style); },
+                          dbus::ArgumentNames{{"style"}, {}});
         object->addMethod("mediaPlayPause", [this] {
             if (auto *player = m_mpris.current())
                 player->playPause();
@@ -196,6 +207,38 @@ void MenuBar::setDesktopGradient(bool enabled)
     writeSettings(m_settingsPath,
                   [enabled](base::Settings &settings) { settings.setValue(kDesktopGradientKey, enabled); });
     desktopGradientChanged();
+}
+
+void MenuBar::setControlCenterStyle(ControlCenterStyle style)
+{
+    m_controlCenterStyleSet = true;
+    if (style == m_controlCenterStyle)
+        return;
+    m_controlCenterStyle = style;
+    const std::string value = controlCenterStyleName(style);
+    writeSettings(m_settingsPath,
+                  [value](base::Settings &settings) { settings.setValue(kControlCenterStyleKey, value); });
+    controlCenterStyleChanged();
+}
+
+void MenuBar::setControlCenterStyleName(const std::string &name)
+{
+    if (const std::optional<ControlCenterStyle> style = controlCenterStyleFromName(name))
+        setControlCenterStyle(*style);
+}
+
+std::optional<MenuBar::ControlCenterStyle> MenuBar::controlCenterStyleFromName(const std::string &name)
+{
+    if (name == "macos" || name == "separate")
+        return ControlCenterStyle::MacOS;
+    if (name == "cutefish" || name == "stock" || name == "grouped")
+        return ControlCenterStyle::Cutefish;
+    return std::nullopt;
+}
+
+const char *MenuBar::controlCenterStyleName(ControlCenterStyle style)
+{
+    return style == ControlCenterStyle::Cutefish ? "cutefish" : "macos";
 }
 
 std::optional<MenuBar::Control> MenuBar::controlFromName(const std::string &name)

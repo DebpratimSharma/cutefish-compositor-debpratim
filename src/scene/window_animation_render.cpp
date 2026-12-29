@@ -364,6 +364,7 @@ void WindowAnimation::drawPresentedBlurs(render::Renderer &renderer, const Sampl
                 glass.ambientOcclusionRadius *= float(scale);
                 glass.plainSigma *= float(scale);
                 glass.auraSpread *= float(scale);
+                glass.auraInset *= float(scale);
                 glass.auraSigma *= float(scale);
                 glass.opacity *= value.opacity;
                 const auto &items = surface->backgroundBlurItems();

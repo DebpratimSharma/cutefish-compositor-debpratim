@@ -4,13 +4,22 @@
 
 #include <gtest/gtest.h>
 
+#include <filesystem>
+#include <fstream>
+#include <iterator>
+#include <string>
+
+#include "base/file.h"
 #include "fake_control_center_services.h"
+#include "loop_test_util.h"
 #include "shell/controlcenter/control_center_view.h"
 #include "shell/controlcenter/tiles.h"
 #include "shell/shell_data.h"
 #include "shell/shell_style.h"
 #include "toolkit/toolkit_host.h"
+#include "ui/bitmap.h"
 #include "ui/embedded_window.h"
+#include "ui/image_view.h"
 #include "ui/label.h"
 
 using namespace cutefish;
@@ -38,7 +47,11 @@ TEST(ControlCenterLayout, DefaultPanelFitsTheAvailableConnections)
 {
     toolkit::application();
     shell::setShellDataDirectoryForTesting(CUTEFISH_SOURCE_DIR "/data/shell");
-    shell::setShellStyle({});
+    ShellStyle grouped;
+    grouped.controlCenter.modules = ModulesStyle::Grouped;
+    grouped.controlCenter.details = DetailsStyle::Slide;
+    grouped.controlCenter.knob = KnobStyle::Solid;
+    shell::setShellStyle(grouped);
     using Ethernet = shell::NetworkDevices::Ethernet;
     enum Card { Wifi, Wired, Bluetooth, None };
     struct Case {
@@ -179,4 +192,104 @@ TEST(ControlCenterLayout, DefaultPanelFitsTheAvailableConnections)
             EXPECT_LT(title.x + title.width, previous.x);
         }
     }
+    shell::setShellStyle({});
+}
+
+namespace {
+
+std::string encodeBase64(const std::string &bytes)
+{
+    static constexpr char kAlphabet[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    std::string out;
+    out.reserve(((bytes.size() + 2) / 3) * 4);
+    for (size_t i = 0; i < bytes.size(); i += 3) {
+        const uint32_t b0 = static_cast<unsigned char>(bytes[i]);
+        const bool has1 = i + 1 < bytes.size();
+        const bool has2 = i + 2 < bytes.size();
+        const uint32_t b1 = has1 ? static_cast<unsigned char>(bytes[i + 1]) : 0;
+        const uint32_t b2 = has2 ? static_cast<unsigned char>(bytes[i + 2]) : 0;
+        const uint32_t triple = (b0 << 16) | (b1 << 8) | b2;
+        out.push_back(kAlphabet[(triple >> 18) & 0x3F]);
+        out.push_back(kAlphabet[(triple >> 12) & 0x3F]);
+        out.push_back(has1 ? kAlphabet[(triple >> 6) & 0x3F] : '=');
+        out.push_back(has2 ? kAlphabet[triple & 0x3F] : '=');
+    }
+    return out;
+}
+
+} // namespace
+
+TEST(ControlCenterLayout, SeparateLayoutShowsEthernetPillAndLoadsCoverArt)
+{
+    toolkit::application();
+    shell::setShellDataDirectoryForTesting(CUTEFISH_SOURCE_DIR "/data/shell");
+    shell::setShellStyle({});
+
+    base::file::TemporaryDirectory directory(std::filesystem::temp_directory_path().string());
+    ui::Bitmap art(64, 64, ui::Bitmap::Format::Argb32Premultiplied);
+    art.fill(0xff336699u);
+    const std::string artPath = directory.path() + "/cover.png";
+    ASSERT_TRUE(art.savePng(artPath));
+    std::ifstream artStream(artPath, std::ios::binary);
+    ASSERT_TRUE(artStream.is_open());
+    const std::string artBytes((std::istreambuf_iterator<char>(artStream)), std::istreambuf_iterator<char>());
+    ASSERT_FALSE(artBytes.empty());
+
+    test::FakeServices services;
+    services.hardware = true;
+    services.wifiAdapter = true;
+    services.bluetoothAdapter = false;
+    services.ethernet = shell::NetworkDevices::Ethernet::Connected;
+
+    ui::EmbeddedWindow window;
+    window.setScale(1.0);
+    auto content = std::make_unique<shell::ControlCenterView>(services);
+    auto *view = content.get();
+    window.setContentView(std::move(content));
+    window.setSize({view->width(), view->windowHeight(1.0)});
+    window.render();
+
+    ASSERT_TRUE(view->isSeparate());
+    EXPECT_TRUE(view->wirelessCard()->isVisible());
+    EXPECT_TRUE(view->ethernetCard()->isVisible());
+    EXPECT_FALSE(view->bluetoothCard()->isVisible());
+
+    shell::MediaTile *media = view->media();
+    EXPECT_LT(media->geometry().width, view->width());
+    EXPECT_EQ(ui::ImageView::FillMode::PreserveAspectCrop, media->artView()->fillMode());
+
+    // Local file:// artwork URI renders through ImageView.
+    shell::MediaState state;
+    state.hasPlayer = true;
+    state.playing = true;
+    state.title = "Night Drive";
+    state.artist = "Cutefish";
+    state.artUrl = "file://" + artPath;
+    services.mediaState = state;
+    view->refresh();
+    window.render();
+    ASSERT_TRUE(test::runUntil([&] {
+        if (window.needsRender())
+            window.render();
+        return media->artView()->isVisible();
+    }));
+    EXPECT_FALSE(media->cover()->isVisible());
+    EXPECT_GT(media->artView()->geometry().width, 0);
+
+    // Full-width media tile when no connection pills are visible + data: URI artwork.
+    services.hardware = false;
+    services.wifiAdapter = false;
+    services.ethernet = shell::NetworkDevices::Ethernet::NoCarrier;
+    state.artUrl = "data:image/png;base64," + encodeBase64(artBytes);
+    services.mediaState = state;
+    view->refresh();
+    window.setSize({view->width(), view->windowHeight(1.0)});
+    window.render();
+    EXPECT_DOUBLE_EQ(view->width(), media->geometry().width);
+    ASSERT_TRUE(test::runUntil([&] {
+        if (window.needsRender())
+            window.render();
+        return media->artView()->isVisible();
+    }));
+    EXPECT_FALSE(media->cover()->isVisible());
 }
