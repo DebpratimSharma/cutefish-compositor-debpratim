@@ -104,9 +104,9 @@ GlassParams applyGlobalGlass(const GlassParams &builtIn, bool dark, float rim, f
     glass.displacement = glassQuantized(std::min(double(maxDisplacement), blend(30.0, 22.0, 4.0)));
     glass.chroma = glassQuantized(blend(0.035, 0.02, 0.0));
     glass.saturation = glassQuantized(blend(1.45, 1.25, 1.08));
-    glass.specularIntensity = glassQuantized(blend(0.22, 0.14, 0.04));
+    glass.specularIntensity = 0.0f;
     glass.shininess = glassQuantized(blend(52.0, 38.0, 18.0));
-    glass.sheen = glassQuantized(blend(0.08, 0.05, 0.02));
+    glass.sheen = 0.0f;
     glass.ambientOcclusion = glassQuantized(blend(0.035, 0.025, 0.015));
     glass.ambientOcclusionRadius = glassQuantized(blend(4.0, 3.5, 3.0));
     glass.rim = glassQuantized(std::max(double(builtIn.rim), double(rim)));

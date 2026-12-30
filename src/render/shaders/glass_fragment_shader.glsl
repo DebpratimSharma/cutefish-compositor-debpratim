@@ -257,10 +257,10 @@ void shade() {
         }
         float edgeFall = 1.0 - smoothstep(shadeWidth - 0.5, shadeWidth + 0.5, inset);
         if (uAdaptive > 0.0) {
-            // Very subtle dark hairline shade on the sides where the white rim tapers
-            // out (matching real macOS glass thickness without harsh black brackets).
+            // Subtle dark hairline shade on the sides where the white rim tapers
+            // out (+10% darker side expression as requested).
             float sideShade = outward.x * outward.x * edgeFall;
-            color = mix(color, color * (1.0 - 0.07 * uRim.x) - 0.02 * uRim.x, sideShade * uAdaptive);
+            color = mix(color, color * (1.0 - 0.17 * uRim.x) - 0.02 * uRim.x, sideShade * uAdaptive);
         }
         float legacyMask = 1.0 - uAdaptive;
         if (legacyMask > 0.0) {

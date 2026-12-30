@@ -561,9 +561,7 @@ void MenuBarWindow::updatePlateBlur(bool force)
     if (!styleStale && plate == m_blurPlate)
         return;
     m_blurPlate = plate;
-    // In macOS mode the menu bar selection/hover pill is a simple flat tint
-    // (BarItem::plateColor), not Liquid Glass.
-    if (plate.width <= 0 || globalGlassStyle().macos) {
+    if (plate.width <= 0) {
         m_window->setBackgroundBlur(base::Rect(), 0);
         return;
     }
@@ -574,7 +572,23 @@ void MenuBarWindow::updatePlateBlur(bool force)
                           int(std::ceil(plate.y + plate.height)) - top);
     ui::Path shape;
     shape.addRoundedRect(plate, radius, radius);
-    m_window->setBackgroundBlur(rect, int(std::lround(radius)), render::GlassParams {}, shape);
+    render::GlassParams glass;
+    if (globalGlassStyle().macos && !render::opaqueBackdrop()) {
+        // Pure 30 px blur + 120% saturation under BarItem::plateColor()'s flat tint,
+        // with no refraction, specular, rim, or dark border.
+        glass.enabled = true;
+        glass.blurSigma = 30.0f;
+        glass.displacement = 0.0f;
+        glass.chroma = 0.0f;
+        glass.saturation = 1.2f;
+        glass.specularIntensity = 0.0f;
+        glass.sheen = 0.0f;
+        glass.ambientOcclusion = 0.0f;
+        glass.rim = 0.0f;
+        glass.tintAlpha = 0.0f;
+        glass.adaptive = 0.0f;
+    }
+    m_window->setBackgroundBlur(rect, int(std::lround(radius)), glass, shape);
 }
 
 void MenuBarWindow::applyBatteryTo(StatusIcon *batteryIcon)

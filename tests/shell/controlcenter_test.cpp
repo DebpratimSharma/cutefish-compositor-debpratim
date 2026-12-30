@@ -2504,8 +2504,8 @@ TEST_F(ControlCenterTest, UnifiedGlassOptionAndBlurSliderUpdateShellComponentsLi
     EXPECT_FLOAT_EQ(shell::glassFixed(0.65), clearTooltip.rim);
     EXPECT_EQ(render::GlassRim::Reflection, clearPanel.rimStyle);
     EXPECT_EQ(render::GlassRim::Reflection, clearTooltip.rimStyle);
-    EXPECT_GT(clearPanel.specularIntensity, 0.0f);
-    EXPECT_GT(clearPanel.sheen, 0.0f);
+    EXPECT_FLOAT_EQ(0.0f, clearPanel.specularIntensity);
+    EXPECT_FLOAT_EQ(0.0f, clearPanel.sheen);
     EXPECT_GT(clearPanel.ambientOcclusion, 0.0f);
     EXPECT_FLOAT_EQ(1.0f, clearPanel.adaptive);
     EXPECT_LE(clearTooltip.bevel, 8.0f);
@@ -2518,8 +2518,8 @@ TEST_F(ControlCenterTest, UnifiedGlassOptionAndBlurSliderUpdateShellComponentsLi
     EXPECT_GT(tintedPanel.tintAlpha, clearPanel.tintAlpha);
     EXPECT_LT(tintedPanel.displacement, clearPanel.displacement);
     EXPECT_LT(tintedPanel.saturation, clearPanel.saturation);
-    EXPECT_LT(tintedPanel.specularIntensity, clearPanel.specularIntensity);
-    EXPECT_LT(tintedPanel.sheen, clearPanel.sheen);
+    EXPECT_FLOAT_EQ(0.0f, tintedPanel.specularIntensity);
+    EXPECT_FLOAT_EQ(0.0f, tintedPanel.sheen);
     EXPECT_LT(tintedPanel.ambientOcclusion, clearPanel.ambientOcclusion);
     EXPECT_EQ(render::GlassRim::Reflection, tintedPanel.rimStyle);
     EXPECT_FLOAT_EQ(1.0f, tintedPanel.adaptive);
