@@ -891,6 +891,18 @@ void CompositorShell::initShell()
     };
     applyControlCenterDesign();
     m_shellSubscriptions.push_back(menuBarService->controlCenterStyleChanged.connect(applyControlCenterDesign));
+    const auto applyGlobalGlass = [shell = m_shell.get(), menuBarService] {
+        const bool macos = menuBarService->glassStyle() == shell::MenuBar::GlassStyle::MacOS;
+        shell->setGlassOption(macos ? shell::Shell::GlassOption::MacOS
+                                    : shell::Shell::GlassOption::Native);
+        shell->setGlassBlur(menuBarService->glassBlur());
+        // Keep glass lighting steady: live pointer tracking caused partial-damage
+        // menu rows to flash with mismatched light positions.
+        render::setGlobalGlassPointer(std::nullopt);
+    };
+    applyGlobalGlass();
+    m_shellSubscriptions.push_back(menuBarService->glassStyleChanged.connect(applyGlobalGlass));
+    m_shellSubscriptions.push_back(menuBarService->glassBlurChanged.connect(applyGlobalGlass));
     bar->addPanels(controlCenter);
     bar->setIndicators(controlCenter);
     m_shellSubscriptions.push_back(controlCenter->vpnFailed.connect(

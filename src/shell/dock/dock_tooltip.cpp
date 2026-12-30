@@ -259,7 +259,7 @@ void DockTooltip::applyBounds(const ui::RectF &bounds, double contentOpacity)
         return;
     const ui::Theme &theme = ui::Theme::current();
     const render::GlassParams glass =
-            componentGlass(ShellComponent::DockTooltip, tooltipGlass(theme.darkMode), theme.darkMode);
+            nativeComponentGlass(ShellComponent::DockTooltip, tooltipGlass(theme.darkMode), theme.darkMode);
     const base::Rect region(int(std::floor(body.x)), int(std::floor(body.y)), int(std::ceil(body.width)),
                             int(std::ceil(body.height)));
     const double radius = std::min(bubble.radius, std::min(body.width, body.height) / 2);

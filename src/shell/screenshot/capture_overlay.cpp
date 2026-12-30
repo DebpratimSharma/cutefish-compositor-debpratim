@@ -15,6 +15,7 @@
 #include "shell/screenshot/capture_toolbar.h"
 #include "shell/screenshot/screen_capture.h"
 #include "shell/shell_data.h"
+#include "shell/shell_style.h"
 #include "shell/shell_window.h"
 #include "ui/bubble_shape.h"
 #include "ui/embedded_window.h"
@@ -810,7 +811,7 @@ void CaptureOverlay::updateGlass()
     const base::Rect region(left, top, int(std::lround(rect.x + rect.width)) - left,
                             int(std::lround(rect.y + rect.height)) - top);
     m_window->setBackgroundBlur(region, int(std::lround(m_view->toolbar()->radius())),
-                                dark ? popupGlass(0.17, 0.17, 0.19, 0.6) : popupGlass(1, 1, 1, 0.6));
+                                unifiedGlass(dark ? popupGlass(0.17, 0.17, 0.19, 0.6) : popupGlass(1, 1, 1, 0.6), dark));
 }
 
 void CaptureOverlay::updateCursor()

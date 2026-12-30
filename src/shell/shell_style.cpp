@@ -13,6 +13,7 @@
 namespace cutefish::shell {
 
 static ShellStyle s_style;
+static GlobalGlassStyle s_globalGlass;
 static uint64_t s_generation = 0;
 
 static const ComponentStyle &componentStyle(ShellComponent component)
@@ -47,9 +48,34 @@ void setShellStyle(const ShellStyle &style)
     ++s_generation;
 }
 
+const GlobalGlassStyle &globalGlassStyle()
+{
+    return s_globalGlass;
+}
+
+void setGlobalGlassStyle(const GlobalGlassStyle &style)
+{
+    GlobalGlassStyle clamped = style;
+    clamped.blur = std::clamp(std::isfinite(clamped.blur) ? clamped.blur : 0.5, 0.0, 1.0);
+    if (clamped == s_globalGlass)
+        return;
+    s_globalGlass = clamped;
+    render::setGlobalGlassOverride({clamped.macos, float(clamped.blur)});
+    ++s_generation;
+}
+
 uint64_t shellStyleGeneration()
 {
     return s_generation;
+}
+
+render::GlassParams unifiedGlass(const render::GlassParams &builtIn, bool dark, double rim,
+                                 double maxBevel, double maxDepth, double maxDisplacement)
+{
+    if (!s_globalGlass.macos || render::opaqueBackdrop())
+        return builtIn;
+    return render::applyGlobalGlass(builtIn, dark, float(rim), float(maxBevel), float(maxDepth),
+                                    float(maxDisplacement));
 }
 
 static render::GlassParams withMaterial(const GlassMaterial &material, const render::GlassParams &builtIn, bool dark)
@@ -88,6 +114,17 @@ static render::GlassParams withMaterial(const GlassMaterial &material, const ren
 }
 
 render::GlassParams componentGlass(ShellComponent component, const render::GlassParams &builtIn, bool dark)
+{
+    render::GlassParams glass = builtIn;
+    if (s_globalGlass.macos && !render::opaqueBackdrop()) {
+        const bool compact = component == ShellComponent::DockTooltip;
+        glass = unifiedGlass(glass, dark, 0.65, compact ? 8.0 : 14.0, compact ? 9.0 : 16.0,
+                             compact ? 12.0 : 36.0);
+    }
+    return withMaterial(componentStyle(component).material, glass, dark);
+}
+
+render::GlassParams nativeComponentGlass(ShellComponent component, const render::GlassParams &builtIn, bool dark)
 {
     return withMaterial(componentStyle(component).material, builtIn, dark);
 }

@@ -9,6 +9,7 @@
 #include <memory>
 #include <vector>
 
+#include "base/signal.h"
 #include "ui/embedded_host.h"
 
 namespace cutefish::wayland {
@@ -55,6 +56,7 @@ private:
     std::map<const ui::EmbeddedWindow *, bool> m_glassDark;
     std::unique_ptr<ShellDrag> m_drag;
     std::unique_ptr<ShellTextInput> m_textInput;
+    base::Subscription m_styleChanged;
     std::shared_ptr<bool> m_alive = std::make_shared<bool>(true);
 };
 

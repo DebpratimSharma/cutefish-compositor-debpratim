@@ -9,6 +9,7 @@
 #include "shell/clipboard/clipboard_history.h"
 #include "shell/clipboard/clipboard_picker_view.h"
 #include "shell/shell_data.h"
+#include "shell/shell_style.h"
 #include "shell/shell_window.h"
 #include "ui/theme.h"
 #include "wm/window_manager.h"
@@ -44,6 +45,10 @@ ClipboardPicker::ClipboardPicker(Shell *shell, std::unique_ptr<ClipboardHistory>
     m_subscriptions.push_back(m_shell->outputsChanged.connect([this] {
         if (isOpen())
             place();
+    }));
+    m_subscriptions.push_back(m_shell->styleChanged.connect([this] {
+        m_glassDark = -1;
+        applyGlass();
     }));
 }
 
@@ -85,8 +90,8 @@ void ClipboardPicker::applyGlass()
     if (int(dark) == m_glassDark)
         return;
     m_glassDark = dark;
-    const render::GlassParams glass = dark ? popupGlass(0.10, 0.10, 0.11, 0.75)
-                                           : popupGlass(0.90, 0.90, 0.92, 0.72);
+    const render::GlassParams glass =
+            unifiedGlass(dark ? popupGlass(0.10, 0.10, 0.11, 0.75) : popupGlass(0.90, 0.90, 0.92, 0.72), dark);
     m_window->setBackgroundBlur(base::Rect(0, 0, ClipboardPickerView::kWidth, ClipboardPickerView::kHeight),
                                 int(ClipboardPickerView::kCardRadius), glass);
 }

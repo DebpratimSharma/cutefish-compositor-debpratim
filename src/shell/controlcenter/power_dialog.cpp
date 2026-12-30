@@ -12,6 +12,7 @@
 #include "core/main_loop.h"
 #include "shell/shell.h"
 #include "shell/shell_data.h"
+#include "shell/shell_style.h"
 #include "shell/shell_window.h"
 #include "ui/dialog_window.h"
 #include "ui/embedded_window.h"
@@ -194,7 +195,7 @@ void PowerDialog::updateGlass()
     // of the screen, where the backdrop greys a thin one.
     m_window->setBackgroundBlur(base::Rect(0, 0, size.width(), size.height()),
                                 int(std::lround(ui::Theme::current().windowRadius)),
-                                dark ? popupGlass(0.17, 0.17, 0.19, 0.8) : popupGlass(1, 1, 1, 0.8));
+                                unifiedGlass(dark ? popupGlass(0.17, 0.17, 0.19, 0.8) : popupGlass(1, 1, 1, 0.8), dark));
 }
 
 void PowerDialog::close()

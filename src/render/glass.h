@@ -82,6 +82,11 @@ struct GlassParams {
     // How far past its lens the glass samples (logical pixels); 0 for
     // kBackdropBlurSupport. Only for glass whose blur and bend stay within.
     float sampleReach = 0.0f;
+    // True when supplied by a Wayland client via cutefish_surface_blur_v1.
+    bool fromClient = false;
+    // 0 preserves the baseline shader; (0, 1] enables macOS 27 adaptive
+    // luminance/vibrancy, cursor-reactive lighting, and softened edge shading.
+    float adaptive = 0.0f;
 };
 
 // As the W3C compositing modes do.
@@ -122,6 +127,7 @@ inline bool operator==(const GlassParams &a, const GlassParams &b)
             && a.auraSpread == b.auraSpread && a.auraInset == b.auraInset && a.auraSigma == b.auraSigma
             && a.auraJoined == b.auraJoined && a.auraOpacity == b.auraOpacity
             && a.itemsReadAura == b.itemsReadAura && a.sampleReach == b.sampleReach
+            && a.fromClient == b.fromClient && a.adaptive == b.adaptive
             && std::equal(a.auraTint, a.auraTint + 4, b.auraTint)
             && std::equal(a.fillTint, a.fillTint + 4, b.fillTint)
             && std::equal(a.fillColor, a.fillColor + 4, b.fillColor);
@@ -161,6 +167,25 @@ struct BackdropItem {
 
     bool operator==(const BackdropItem &other) const = default;
 };
+
+// Global macOS Clear-to-Tinted glass override shared across render, scene,
+// switcher, and shell components.
+struct GlobalGlassOverride {
+    bool macos = false;
+    float blur = 0.5f;
+
+    bool operator==(const GlobalGlassOverride &) const = default;
+};
+
+void setGlobalGlassOverride(const GlobalGlassOverride &override);
+const GlobalGlassOverride &globalGlassOverride();
+void setGlobalGlassPointer(std::optional<base::PointF> logicalPosition);
+std::optional<base::PointF> globalGlassPointer();
+double glassRampAmount(double tint);
+double glassRampBlend(double amount, double clearValue, double defaultValue, double tintedValue);
+GlassParams applyGlobalGlass(const GlassParams &builtIn, bool dark, float rim = 0.65f,
+                             float maxBevel = 14.0f, float maxDepth = 16.0f,
+                             float maxDisplacement = 36.0f);
 
 } // namespace cutefish::render
 

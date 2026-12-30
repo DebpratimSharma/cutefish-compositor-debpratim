@@ -4,7 +4,9 @@
 
 #include "shell/shell_data.h"
 
+#include <algorithm>
 #include <cmath>
+#include <iterator>
 
 namespace cutefish::shell {
 
@@ -22,6 +24,16 @@ std::string shellDataFile(std::string_view name)
 void setShellDataDirectoryForTesting(std::string directory)
 {
     dataDirectory() = std::move(directory);
+}
+
+double glassAmount(double tint)
+{
+    return render::glassRampAmount(tint);
+}
+
+double glassBlend(double amount, double clearValue, double defaultValue, double tintedValue)
+{
+    return render::glassRampBlend(amount, clearValue, defaultValue, tintedValue);
 }
 
 float glassFixed(double value)

@@ -2483,3 +2483,59 @@ TEST_F(ControlCenterTest, EditableDragMovesIntoEmptyCellsAcrossSlidersAndRelease
     EXPECT_DOUBLE_EQ(camRest.x, view->cameraCard()->geometry().x);
     EXPECT_DOUBLE_EQ(camRest.y, view->cameraCard()->geometry().y);
 }
+
+TEST_F(ControlCenterTest, UnifiedGlassOptionAndBlurSliderUpdateShellComponentsLive)
+{
+    const shell::GlobalGlassStyle prev = shell::globalGlassStyle();
+    const render::GlassParams builtIn = shell::popupGlass(0.17, 0.17, 0.19, 0.6);
+
+    shell::setGlobalGlassStyle({false, 0.5});
+    const render::GlassParams nativePanel =
+            shell::componentGlass(shell::ShellComponent::MenubarPanel, builtIn, true);
+    EXPECT_FLOAT_EQ(builtIn.rim, nativePanel.rim);
+    EXPECT_FLOAT_EQ(builtIn.blurSigma, nativePanel.blurSigma);
+
+    shell::setGlobalGlassStyle({true, 0.0});
+    const render::GlassParams clearPanel =
+            shell::componentGlass(shell::ShellComponent::MenubarPanel, builtIn, true);
+    const render::GlassParams clearTooltip =
+            shell::componentGlass(shell::ShellComponent::DockTooltip, shell::tooltipGlass(true), true);
+    EXPECT_FLOAT_EQ(shell::glassFixed(0.65), clearPanel.rim);
+    EXPECT_FLOAT_EQ(shell::glassFixed(0.65), clearTooltip.rim);
+    EXPECT_EQ(render::GlassRim::Reflection, clearPanel.rimStyle);
+    EXPECT_EQ(render::GlassRim::Reflection, clearTooltip.rimStyle);
+    EXPECT_GT(clearPanel.specularIntensity, 0.0f);
+    EXPECT_GT(clearPanel.sheen, 0.0f);
+    EXPECT_GT(clearPanel.ambientOcclusion, 0.0f);
+    EXPECT_FLOAT_EQ(1.0f, clearPanel.adaptive);
+    EXPECT_LE(clearTooltip.bevel, 8.0f);
+    EXPECT_LE(clearTooltip.displacement, 12.0f);
+
+    shell::setGlobalGlassStyle({true, 1.0});
+    const render::GlassParams tintedPanel =
+            shell::componentGlass(shell::ShellComponent::MenubarPanel, builtIn, true);
+    EXPECT_GT(tintedPanel.blurSigma, clearPanel.blurSigma);
+    EXPECT_GT(tintedPanel.tintAlpha, clearPanel.tintAlpha);
+    EXPECT_LT(tintedPanel.displacement, clearPanel.displacement);
+    EXPECT_LT(tintedPanel.saturation, clearPanel.saturation);
+    EXPECT_LT(tintedPanel.specularIntensity, clearPanel.specularIntensity);
+    EXPECT_LT(tintedPanel.sheen, clearPanel.sheen);
+    EXPECT_LT(tintedPanel.ambientOcclusion, clearPanel.ambientOcclusion);
+    EXPECT_EQ(render::GlassRim::Reflection, tintedPanel.rimStyle);
+    EXPECT_FLOAT_EQ(1.0f, tintedPanel.adaptive);
+
+    // Client context/dropdown menus follow the global override live via render::applyGlobalGlass.
+    render::GlassParams clientMenu = shell::popupGlass(0.17, 0.17, 0.19, 0.6);
+    clientMenu.fromClient = true;
+    EXPECT_TRUE(render::globalGlassOverride().macos);
+    EXPECT_FLOAT_EQ(1.0f, render::globalGlassOverride().blur);
+    const render::GlassParams tintedMenu = render::applyGlobalGlass(clientMenu, true, 0.65f, 12.0f, 14.0f, 24.0f);
+    EXPECT_FLOAT_EQ(shell::glassFixed(0.65), tintedMenu.rim);
+    EXPECT_EQ(render::GlassRim::Reflection, tintedMenu.rimStyle);
+    EXPECT_FLOAT_EQ(1.0f, tintedMenu.adaptive);
+    EXPECT_LE(tintedMenu.bevel, 12.0f);
+    EXPECT_LE(tintedMenu.displacement, 24.0f);
+    EXPECT_GT(tintedMenu.blurSigma, clientMenu.blurSigma);
+
+    shell::setGlobalGlassStyle(prev);
+}

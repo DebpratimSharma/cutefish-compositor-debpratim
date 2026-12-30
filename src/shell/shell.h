@@ -149,6 +149,14 @@ public:
     };
     void setControlCenterDesign(ControlCenterDesign design);
     ControlCenterDesign controlCenterDesign() const { return m_controlCenterDesign; }
+    enum class GlassOption {
+        Native,
+        MacOS,
+    };
+    void setGlassOption(GlassOption option);
+    GlassOption glassOption() const { return m_glassOption; }
+    void setGlassBlur(double blur);
+    double glassBlur() const { return m_glassBlur; }
     base::Rect workArea(const Output &output) const;
 
     Applications &applications();
@@ -208,6 +216,8 @@ private:
     base::Subscription m_languageChanged;
     base::Timer m_trimTimer;
     ControlCenterDesign m_controlCenterDesign = ControlCenterDesign::Default;
+    GlassOption m_glassOption = GlassOption::Native;
+    double m_glassBlur = 0.5;
     std::shared_ptr<bool> m_alive = std::make_shared<bool>(true);
     // Last: the first to go.
     std::vector<std::unique_ptr<Component>> m_components;

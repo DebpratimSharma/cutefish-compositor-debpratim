@@ -163,7 +163,7 @@ render::GlassParams popupGlass(bool dark)
     glass.tintGreen = dark ? 0.17f : 1;
     glass.tintBlue = dark ? 0.19f : 1;
     glass.tintAlpha = float(toolkit::kCloseButtonGlassAlpha);
-    return glass;
+    return render::applyGlobalGlass(glass, dark, 0.65f, 12.0f, 14.0f, 24.0f);
 }
 
 // Blurred disc coverage at `distance` past its edge.

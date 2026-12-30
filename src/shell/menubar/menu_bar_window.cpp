@@ -20,6 +20,8 @@
 #include "base/locale.h"
 #include "core/main_loop.h"
 #include "cutefish/powerprofiles/power_profiles.h"
+#include "shell/shell_data.h"
+#include "shell/shell_style.h"
 #include "shell/shell_window.h"
 #include "shell/menubar/clock_format.h"
 #include "shell/menubar/device_usage.h"
@@ -217,6 +219,11 @@ MenuBarWindow::MenuBarWindow(Shell *shell, std::unique_ptr<MenuBar> menuBar)
     if (bus)
         setDeviceUsage(DeviceUsage::create(&m_shell->tasks()));
     m_subscriptions.push_back(m_shell->outputsChanged.connect([this] { updateGeometry(); }));
+    m_subscriptions.push_back(m_shell->styleChanged.connect([this] {
+        updatePlateBlur(true);
+        for (SecondaryBar &bar : m_secondaryBars)
+            updateSecondaryBarAppearance(bar);
+    }));
     m_subscriptions.push_back(m_window->mappedChanged.connect([this] { updateLook(); }));
 
     updateGeometry();
@@ -283,7 +290,8 @@ void MenuBarWindow::updateSecondaryBarAppearance(SecondaryBar &bar)
         bar.clock->updateLook();
     if (m_menuBar->isBackgroundShown()) {
         const base::Size size = bar.window->geometry().size();
-        bar.window->setBackgroundBlur(base::Rect(0, 0, size.width(), size.height()), 0);
+        bar.window->setBackgroundBlur(base::Rect(0, 0, size.width(), size.height()), 0,
+                                      render::GlassParams {});
     } else {
         bar.window->setBackgroundBlur(base::Rect(), 0);
     }
@@ -524,17 +532,21 @@ static const BarItem *findPlate(const ui::View *view)
     return nullptr;
 }
 
-void MenuBarWindow::updatePlateBlur()
+void MenuBarWindow::updatePlateBlur(bool force)
 {
     if (!m_window || !m_root)
         return;
+    const uint64_t generation = shellStyleGeneration();
+    const bool styleStale = force || generation != m_glassGeneration;
+    m_glassGeneration = generation;
     if (m_menuBar->isBackgroundShown()) {
         const base::Size size = m_window->geometry().size();
         const ui::RectF bar {0, 0, double(size.width()), double(size.height())};
-        if (bar == m_blurPlate)
+        if (!styleStale && bar == m_blurPlate)
             return;
         m_blurPlate = bar;
-        m_window->setBackgroundBlur(base::Rect(0, 0, size.width(), size.height()), 0);
+        m_window->setBackgroundBlur(base::Rect(0, 0, size.width(), size.height()), 0,
+                                    render::GlassParams {});
         return;
     }
     // A surface has one blur, so one plate shows at a time.
@@ -546,10 +558,12 @@ void MenuBarWindow::updatePlateBlur()
     } else {
         plate = {};
     }
-    if (plate == m_blurPlate)
+    if (!styleStale && plate == m_blurPlate)
         return;
     m_blurPlate = plate;
-    if (plate.width <= 0) {
+    // In macOS mode the menu bar selection/hover pill is a simple flat tint
+    // (BarItem::plateColor), not Liquid Glass.
+    if (plate.width <= 0 || globalGlassStyle().macos) {
         m_window->setBackgroundBlur(base::Rect(), 0);
         return;
     }
@@ -560,7 +574,7 @@ void MenuBarWindow::updatePlateBlur()
                           int(std::ceil(plate.y + plate.height)) - top);
     ui::Path shape;
     shape.addRoundedRect(plate, radius, radius);
-    m_window->setBackgroundBlur(rect, int(std::lround(radius)), {}, shape);
+    m_window->setBackgroundBlur(rect, int(std::lround(radius)), render::GlassParams {}, shape);
 }
 
 void MenuBarWindow::applyBatteryTo(StatusIcon *batteryIcon)

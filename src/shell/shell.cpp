@@ -76,12 +76,13 @@ public:
         apply();
     }
 
-    ~ThemeFollower() override
-    {
-        if (m_theme)
-            m_theme->removeObserver(this);
-        setShellStyle({});
-    }
+        ~ThemeFollower() override
+        {
+            if (m_theme)
+                m_theme->removeObserver(this);
+            setShellStyle({});
+            setGlobalGlassStyle({});
+        }
 
     void applyShellStyle()
     {
@@ -115,8 +116,14 @@ public:
             style.controlCenter.knob = KnobStyle::Solid;
             break;
         }
-        if (style != shellStyle()) {
-            setShellStyle(style);
+        const GlobalGlassStyle nextGlass {m_shell->glassOption() == GlassOption::MacOS, m_shell->glassBlur()};
+        const bool glassChanged = nextGlass != globalGlassStyle();
+        const bool styleUpdated = style != shellStyle();
+        if (styleUpdated || glassChanged) {
+            if (styleUpdated)
+                setShellStyle(style);
+            if (glassChanged)
+                setGlobalGlassStyle(nextGlass);
             m_shell->styleChanged();
         }
     }
@@ -376,6 +383,25 @@ void Shell::setControlCenterDesign(ControlCenterDesign design)
     if (m_controlCenterDesign == design)
         return;
     m_controlCenterDesign = design;
+    if (m_theme)
+        m_theme->applyShellStyle();
+}
+
+void Shell::setGlassOption(GlassOption option)
+{
+    if (m_glassOption == option)
+        return;
+    m_glassOption = option;
+    if (m_theme)
+        m_theme->applyShellStyle();
+}
+
+void Shell::setGlassBlur(double blur)
+{
+    const double clamped = std::clamp(std::isfinite(blur) ? blur : 0.5, 0.0, 1.0);
+    if (clamped == m_glassBlur)
+        return;
+    m_glassBlur = clamped;
     if (m_theme)
         m_theme->applyShellStyle();
 }

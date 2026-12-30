@@ -18,6 +18,10 @@ void setShellDataDirectoryForTesting(std::string directory);
 // Every value goes through wl_fixed, as cutefish_surface_blur_v1 requests carry
 // it.
 float glassFixed(double value);
+// Maps a 0..1 Clear-to-Tinted slider value onto a perceptually smooth curve
+// and blends monotonically across clear, balanced, and tinted endpoints.
+double glassAmount(double tint);
+double glassBlend(double amount, double clearValue, double defaultValue, double tintedValue);
 
 render::GlassParams fishuiGlass();
 // `tint` is premultiplied, from rgba components rounded to 16 bits each.

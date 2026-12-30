@@ -148,6 +148,7 @@ void setGlass(wl_client *, wl_resource *, wl_resource *surfaceResource)
     auto *surface = getUserDataAs<compositor::Surface>(surfaceResource);
     render::GlassParams glass = surface->pendingGlass();
     glass.enabled = true;
+    glass.fromClient = true;
     surface->setGlass(glass);
 }
 
@@ -187,6 +188,7 @@ void setGlassMaterial(wl_client *, wl_resource *resource, wl_resource *surfaceRe
     glass.profile = wl_fixed_to_double(profile);
     glass.displacement = wl_fixed_to_double(displacement);
     glass.chroma = wl_fixed_to_double(chroma);
+    glass.fromClient = true;
     surface->setGlass(glass);
 }
 
@@ -210,6 +212,7 @@ void setGlassLighting(wl_client *, wl_resource *resource, wl_resource *surfaceRe
     glass.sheen = wl_fixed_to_double(sheen);
     glass.ambientOcclusion = wl_fixed_to_double(ambientOcclusion);
     glass.ambientOcclusionRadius = wl_fixed_to_double(ambientOcclusionRadius);
+    glass.fromClient = true;
     surface->setGlass(glass);
 }
 
@@ -223,6 +226,7 @@ void setGlassTint(wl_client *, wl_resource *, wl_resource *surfaceResource, wl_f
     auto *surface = getUserDataAs<compositor::Surface>(surfaceResource);
     render::GlassParams glass = surface->pendingGlass();
     glass.tintRed = component(red);
+    glass.fromClient = true;
     glass.tintGreen = component(green);
     glass.tintBlue = component(blue);
     glass.tintAlpha = component(alpha);
@@ -305,6 +309,7 @@ void setGlassSaturation(wl_client *, wl_resource *resource, wl_resource *surface
     auto *surface = getUserDataAs<compositor::Surface>(surfaceResource);
     render::GlassParams glass = surface->pendingGlass();
     glass.saturation = wl_fixed_to_double(saturation);
+    glass.fromClient = true;
     surface->setGlass(glass);
 }
 
@@ -319,6 +324,7 @@ void setGlassRim(wl_client *, wl_resource *resource, wl_resource *surfaceResourc
     auto *surface = getUserDataAs<compositor::Surface>(surfaceResource);
     render::GlassParams glass = surface->pendingGlass();
     glass.rim = std::min(wl_fixed_to_double(intensity), 1.0);
+    glass.fromClient = true;
     surface->setGlass(glass);
 }
 

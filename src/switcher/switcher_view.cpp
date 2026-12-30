@@ -59,7 +59,7 @@ render::GlassParams panelGlass(bool darkMode)
     glass.tintGreen = darkMode ? 0.14f : 1.0f;
     glass.tintBlue = darkMode ? 0.16f : 1.0f;
     glass.tintAlpha = darkMode ? 0.62f : 0.58f;
-    return glass;
+    return render::applyGlobalGlass(glass, darkMode, 0.65f, 14.0f, 16.0f, 36.0f);
 }
 
 render::GlassParams selectionGlass(bool darkMode)
@@ -71,7 +71,7 @@ render::GlassParams selectionGlass(bool darkMode)
     glass.chroma = 0.02f;
     glass.tintRed = glass.tintGreen = glass.tintBlue = darkMode ? 1.0f : 0.0f;
     glass.tintAlpha = darkMode ? 0.14f : 0.12f;
-    return glass;
+    return render::applyGlobalGlass(glass, darkMode, 0.55f, 8.0f, 9.0f, 14.0f);
 }
 
 // The logical step whose multiples land on whole device pixels at `scale`.

@@ -4,6 +4,8 @@
 
 #include "shell/menubar/menu_bar.h"
 
+#include <algorithm>
+#include <cmath>
 #include <filesystem>
 #include <iterator>
 
@@ -29,6 +31,8 @@ static const char *const kDesktopGradientKey = "MenuBar/DesktopGradient";
 static const char *const kControlCenterStyleKey = "ControlCenter/Style";
 static const char *const kControlCenterControlsKey = "ControlCenter/Controls";
 static const char *const kControlCenterShapesKey = "ControlCenter/Shapes";
+static const char *const kGlassStyleKey = "Glass/Style";
+static const char *const kGlassBlurKey = "Glass/Blur";
 
 namespace {
 
@@ -122,6 +126,8 @@ struct LoadedSettings
     bool background = false;
     bool desktopGradient = false;
     MenuBar::ControlCenterStyle controlCenterStyle = MenuBar::ControlCenterStyle::MacOS;
+    MenuBar::GlassStyle glassStyle = MenuBar::GlassStyle::Native;
+    double glassBlur = 0.5;
     std::optional<std::vector<std::string>> controlCenterControls;
     std::vector<std::pair<std::string, std::string>> controlCenterShapes;
 };
@@ -169,6 +175,11 @@ MenuBar::MenuBar(dbus::Connection *sessionBus, dbus::Connection *systemBus, Task
                 loaded.controlCenterStyle =
                         controlCenterStyleFromName(settings.stringValue(kControlCenterStyleKey, "macos"))
                                 .value_or(ControlCenterStyle::MacOS);
+                loaded.glassStyle =
+                        glassStyleFromName(settings.stringValue(kGlassStyleKey, "native"))
+                                .value_or(GlassStyle::Native);
+                const double rawBlur = settings.doubleValue(kGlassBlurKey, 0.5);
+                loaded.glassBlur = std::clamp(std::isfinite(rawBlur) ? rawBlur : 0.5, 0.0, 1.0);
                 const std::string sentinel = "__unset__";
                 const std::string storedControls = settings.stringValue(kControlCenterControlsKey, sentinel);
                 if (storedControls != sentinel)
@@ -197,6 +208,14 @@ MenuBar::MenuBar(dbus::Connection *sessionBus, dbus::Connection *systemBus, Task
                 if (!m_controlCenterStyleSet && loaded.controlCenterStyle != m_controlCenterStyle) {
                     m_controlCenterStyle = loaded.controlCenterStyle;
                     controlCenterStyleChanged();
+                }
+                if (!m_glassStyleSet && loaded.glassStyle != m_glassStyle) {
+                    m_glassStyle = loaded.glassStyle;
+                    glassStyleChanged();
+                }
+                if (!m_glassBlurSet && loaded.glassBlur != m_glassBlur) {
+                    m_glassBlur = loaded.glassBlur;
+                    glassBlurChanged();
                 }
                 bool controlCenterChanged = false;
                 if (!m_controlCenterControlsSet && loaded.controlCenterControls
@@ -240,6 +259,10 @@ bool MenuBar::registerServices()
                           dbus::ArgumentNames{{"enabled"}, {}});
         object->addMethod("setControlCenterStyle", [this](const std::string &style) { setControlCenterStyleName(style); },
                           dbus::ArgumentNames{{"style"}, {}});
+        object->addMethod("setGlassStyle", [this](const std::string &style) { setGlassStyleName(style); },
+                          dbus::ArgumentNames{{"style"}, {}});
+        object->addMethod("setGlassBlur", [this](double blur) { setGlassBlur(blur); },
+                          dbus::ArgumentNames{{"blur"}, {}});
         object->addMethod("mediaPlayPause", [this] {
             if (auto *player = m_mpris.current())
                 player->playPause();
@@ -344,6 +367,48 @@ std::optional<MenuBar::ControlCenterStyle> MenuBar::controlCenterStyleFromName(c
 const char *MenuBar::controlCenterStyleName(ControlCenterStyle style)
 {
     return style == ControlCenterStyle::Cutefish ? "cutefish" : "macos";
+}
+
+void MenuBar::setGlassStyle(GlassStyle style)
+{
+    m_glassStyleSet = true;
+    if (style == m_glassStyle)
+        return;
+    m_glassStyle = style;
+    const std::string value = glassStyleName(style);
+    writeSettings(m_settingsPath, [value](base::Settings &settings) { settings.setValue(kGlassStyleKey, value); });
+    glassStyleChanged();
+}
+
+void MenuBar::setGlassStyleName(const std::string &name)
+{
+    if (const std::optional<GlassStyle> style = glassStyleFromName(name))
+        setGlassStyle(*style);
+}
+
+std::optional<MenuBar::GlassStyle> MenuBar::glassStyleFromName(const std::string &name)
+{
+    if (name == "native" || name == "cutefish" || name == "stock")
+        return GlassStyle::Native;
+    if (name == "macos" || name == "unified")
+        return GlassStyle::MacOS;
+    return std::nullopt;
+}
+
+const char *MenuBar::glassStyleName(GlassStyle style)
+{
+    return style == GlassStyle::MacOS ? "macos" : "native";
+}
+
+void MenuBar::setGlassBlur(double blur)
+{
+    m_glassBlurSet = true;
+    const double clamped = std::clamp(std::isfinite(blur) ? blur : 0.5, 0.0, 1.0);
+    if (clamped == m_glassBlur)
+        return;
+    m_glassBlur = clamped;
+    writeSettings(m_settingsPath, [clamped](base::Settings &settings) { settings.setValue(kGlassBlurKey, clamped); });
+    glassBlurChanged();
 }
 
 const std::vector<std::string> &MenuBar::defaultControlCenterControls()

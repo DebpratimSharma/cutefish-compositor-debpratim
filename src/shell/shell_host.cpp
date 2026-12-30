@@ -11,6 +11,7 @@
 #include "shell/shell.h"
 #include "shell/shell_data.h"
 #include "shell/shell_drag.h"
+#include "shell/shell_style.h"
 #include "shell/shell_text_input.h"
 #include "shell/shell_window.h"
 #include "ui/embedded_window.h"
@@ -24,6 +25,12 @@ ShellHost::ShellHost(Shell *shell, wayland::InputMethodRelay *inputMethod)
 {
     if (inputMethod)
         m_textInput = std::make_unique<ShellTextInput>(inputMethod);
+    m_styleChanged = m_shell->styleChanged.connect([this] {
+        for (const auto &[popup, _] : m_popups) {
+            if (popup && popup->blurRect().width > 0 && popup->blurRect().height > 0)
+                blurChanged(const_cast<ui::EmbeddedWindow *>(popup));
+        }
+    });
     ui::EmbeddedWindow::setHost(this);
 }
 
@@ -127,10 +134,13 @@ void ShellHost::blurChanged(ui::EmbeddedWindow *window)
     const int top = int(std::lround(rect.y));
     const bool dark = ui::Theme::current().darkMode;
     m_glassDark[window] = dark;
+    const render::GlassParams glass =
+            unifiedGlass(dark ? popupGlass(0.17, 0.17, 0.19, 0.6) : popupGlass(1, 1, 1, 0.6),
+                         dark, 0.65, 12.0, 14.0, 24.0);
     shellWindow->setBackgroundBlur(base::Rect(left, top, int(std::lround(rect.x + rect.width)) - left,
                                               int(std::lround(rect.y + rect.height)) - top),
                                    int(std::lround(window->blurRadius())),
-                                   dark ? popupGlass(0.17, 0.17, 0.19, 0.6) : popupGlass(1, 1, 1, 0.6),
+                                   glass,
                                    window->blurShape());
 }
 

@@ -15,6 +15,7 @@
 #include "shell/shell.h"
 #include "shell/shell_data.h"
 #include "shell/shell_host.h"
+#include "shell/shell_style.h"
 #include "shell/shell_window.h"
 #include "toolkit/compositor_colors.h"
 #include "ui/application.h"
@@ -37,7 +38,8 @@ static ui::Color cardInkColor()
 static render::GlassParams floatingGlass()
 {
     const bool dark = ui::Theme::current().darkMode;
-    render::GlassParams glass = dark ? popupGlass(0.17, 0.17, 0.19, 0.6) : popupGlass(1, 1, 1, 0.6);
+    render::GlassParams glass =
+            unifiedGlass(dark ? popupGlass(0.17, 0.17, 0.19, 0.6) : popupGlass(1, 1, 1, 0.6), dark);
     glass.auraSpread = float(NotificationCentre::kAuraSpread);
     if (dark) {
         glass.auraTint[0] = 0.04f;
@@ -198,6 +200,10 @@ NotificationCentre::NotificationCentre(Shell *shell, NotificationHistory &histor
             m_geometry = placement.geometry;
             m_window->resize({double(m_geometry.width()), double(m_geometry.height())});
         }
+    }));
+    m_subscriptions.push_back(shell->styleChanged.connect([this] {
+        if (m_open)
+            invalidateBackdrop();
     }));
     m_subscriptions.push_back(ui::Application::instance()->languageChanged.connect([this] { retranslate(); }));
 }

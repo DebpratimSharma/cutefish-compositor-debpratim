@@ -8,6 +8,8 @@
 
 #include "compositor/surface.h"
 #include "decoration/window_visual_style.h"
+#include "render/glass.h"
+#include "render/renderer.h"
 #include "ui/geometry_conversions.h"
 #include "wm/window.h"
 #include "wm/window_manager.h"
@@ -17,11 +19,19 @@ namespace cutefish::wm {
 
 namespace {
 
+bool hasGlassRim(const compositor::Surface *surface)
+{
+    if (!surface || !surface->glass().enabled)
+        return false;
+    const bool unifiedClientGlass = surface->glass().fromClient
+            && render::globalGlassOverride().macos && !render::opaqueBackdrop();
+    return surface->glass().rim > 0 || unifiedClientGlass;
+}
+
 void setShellOutlineColors(scene::WindowVisualState &state, const Window &window,
                            const decoration::WindowVisualStyle &style)
 {
-    const auto *surface = window.rootSurface();
-    if (surface && surface->glass().enabled && surface->glass().rim > 0) {
+    if (hasGlassRim(window.rootSurface())) {
         state.outlineColor = {0, 0, 0, 0};
         state.highlightColor = {0, 0, 0, 0};
         return;
@@ -92,14 +102,20 @@ WindowVisualController::evaluate(const Window &window, const decoration::WindowV
     state.shape.bounds = state.shape.bounds.adjusted(exterior.left, exterior.top, -exterior.right,
                                                      -exterior.bottom);
     state.clipContent = !exterior.isNull();
+    const bool glassOutline = !window.isDecorated() && hasGlassRim(root);
     if (isRoundedStateType(window.stateType())) {
         state.shape.radius = style.radiusFor(state.shape.bounds.size().toSize());
         state.clipContent = true;
-        state.drawOutline = true;
+        state.drawOutline = !glassOutline;
         state.outlineWidthPx = style.outlineWidthPx;
     }
-    state.outlineColor = window.isActive() ? style.activeOutline : style.inactiveOutline;
-    state.highlightColor = style.highlight;
+    if (glassOutline) {
+        state.outlineColor = {0, 0, 0, 0};
+        state.highlightColor = {0, 0, 0, 0};
+    } else {
+        state.outlineColor = window.isActive() ? style.activeOutline : style.inactiveOutline;
+        state.highlightColor = style.highlight;
+    }
     if (modalTransient(&window) || !window.isResponsive())
         state.dimOpacity = style.dimOpacity;
     return state;

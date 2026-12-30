@@ -1277,3 +1277,63 @@ TEST_F(ShadowPixelTest, TheAuraOwnSigmaFrostsFartherThanTheGlassAndTheGlassReads
     EXPECT_GT(frostAura, sharpAura + 40);
     EXPECT_GT(frostGlass, sharpGlass + 25);
 }
+
+TEST_F(ShadowPixelTest, AdaptiveGlassBalancesContrastAndSoftensSideEdges)
+{
+    const base::Rect bounds(300, 100, 300, 400);
+    const auto renderGlass = [&](bool adaptive, bool dark, float rim) {
+        render::GlassParams glass = bareGlass();
+        glass.rim = rim;
+        glass.rimStyle = render::GlassRim::Reflection;
+        glass.adaptive = adaptive ? 1.0f : 0.0f;
+        glass.tintRed = dark ? 0.11f : 0.98f;
+        glass.tintGreen = dark ? 0.12f : 0.99f;
+        glass.tintBlue = dark ? 0.15f : 1.0f;
+        glass.tintAlpha = 0.32f;
+        renderer->clear(dark ? render::Color {0.95f, 0.95f, 0.95f, 1.0f}
+                             : render::Color {0.05f, 0.05f, 0.05f, 1.0f});
+        renderer->drawBackgroundBlur(bounds, 24, bounds, glass);
+        return pixels();
+    };
+
+    // Dark glass over a bright backdrop lowers luminance more when adaptive is enabled.
+    const auto darkBase = renderGlass(false, true, 1.0f);
+    const auto darkAdaptive = renderGlass(true, true, 1.0f);
+    EXPECT_LT(channel(darkAdaptive, 450, 300), channel(darkBase, 450, 300) - 20);
+    // Side edges keep a very subtle dark hairline shade in macOS mode, far softer
+    // than the legacy outer border.
+    const int baseDrop = channel(darkBase, 304, 300) - channel(darkBase, 300, 300);
+    const int adaptiveDrop = channel(darkAdaptive, 304, 300) - channel(darkAdaptive, 300, 300);
+    EXPECT_GT(adaptiveDrop, 0);
+    EXPECT_LT(adaptiveDrop, baseDrop);
+
+    // Light glass over a dark backdrop reduces chalky white haze when adaptive is enabled.
+    const auto lightBase = renderGlass(false, false, 0.0f);
+    const auto lightAdaptive = renderGlass(true, false, 0.0f);
+    EXPECT_LT(channel(lightAdaptive, 450, 300), channel(lightBase, 450, 300) - 3);
+}
+
+TEST_F(ShadowPixelTest, AdaptiveGlassSpecularReactsToPointerPosition)
+{
+    const base::Rect bounds(200, 100, 500, 400);
+    const auto drawAt = [&](std::optional<base::PointF> pointer) {
+        render::setGlobalGlassPointer(pointer);
+        render::GlassParams glass = bareGlass();
+        glass.bevel = 18.0f;
+        glass.depth = 16.0f;
+        glass.specularIntensity = 0.45f;
+        glass.shininess = 20.0f;
+        glass.sheen = 0.12f;
+        glass.adaptive = 1.0f;
+        glass.tintAlpha = 0.25f;
+        renderer->clear({0.25f, 0.25f, 0.28f, 1.0f});
+        renderer->drawBackgroundBlur(bounds, 24, bounds, glass);
+        return pixels();
+    };
+    const auto leftLit = drawAt(base::PointF(180, 300));
+    const auto rightLit = drawAt(base::PointF(720, 300));
+    render::setGlobalGlassPointer(std::nullopt);
+    // Moving the pointer from the left bevel to the right bevel shifts light toward it.
+    EXPECT_GT(channel(leftLit, 204, 300), channel(rightLit, 204, 300));
+    EXPECT_GT(channel(rightLit, 696, 300), channel(leftLit, 696, 300));
+}

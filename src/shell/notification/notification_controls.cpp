@@ -10,6 +10,7 @@
 #include "base/i18n.h"
 #include "shell/notification/notification_motion.h"
 #include "shell/shell_data.h"
+#include "shell/shell_style.h"
 #include "toolkit/close_button_style.h"
 #include "ui/application.h"
 #include "ui/label.h"
@@ -54,11 +55,11 @@ ui::Color pillFill(ui::Color surface, bool hovered, bool pressed)
 
 render::GlassParams closeButtonGlass()
 {
-    render::GlassParams glass = ui::Theme::current().darkMode
-            ? popupGlass(0.17, 0.17, 0.19, toolkit::kCloseButtonGlassAlpha)
-            : popupGlass(1, 1, 1, toolkit::kCloseButtonGlassAlpha);
+    const bool dark = ui::Theme::current().darkMode;
+    render::GlassParams glass = dark ? popupGlass(0.17, 0.17, 0.19, toolkit::kCloseButtonGlassAlpha)
+                                     : popupGlass(1, 1, 1, toolkit::kCloseButtonGlassAlpha);
     glass.blurSigma = glassFixed(toolkit::kCloseButtonBlurSigma);
-    return glass;
+    return unifiedGlass(glass, dark, 0.65, 8.0, 9.0, 12.0);
 }
 
 static constexpr double kFloatingShadowSigma = 8.0;

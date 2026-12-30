@@ -15,6 +15,7 @@
 #include "shell/notification/notification_motion.h"
 #include "shell/shell.h"
 #include "shell/shell_data.h"
+#include "shell/shell_style.h"
 #include "shell/shell_window.h"
 #include "base/region.h"
 #include "compositor/surface.h"
@@ -192,7 +193,8 @@ void NotificationPopups::Banner::updateGlass()
     ui::Path body;
     body.addRoundedRect({double(kPadX), double(kPadY), double(kWidth), double(m_height)}, kRadius, kRadius);
     m_window->surface()->setBodyShape(body);
-    m_window->setBackgroundBlurItems(items, dark ? popupGlass(0.17, 0.17, 0.19, 0.6) : popupGlass(1, 1, 1, 0.6));
+    m_window->setBackgroundBlurItems(
+            items, unifiedGlass(dark ? popupGlass(0.17, 0.17, 0.19, 0.6) : popupGlass(1, 1, 1, 0.6), dark));
 }
 
 void NotificationPopups::Banner::place(const base::Point &position)
@@ -237,6 +239,10 @@ NotificationPopups::NotificationPopups(Shell *shell, NotificationBanners &model)
     m_subscriptions.push_back(model.dataChanged.connect([this](int first, int last) { update(first, last); }));
     m_subscriptions.push_back(model.rowMoved.connect([this](int, int) { reset(); }));
     m_subscriptions.push_back(model.modelReset.connect([this] { reset(); }));
+    m_subscriptions.push_back(shell->styleChanged.connect([this] {
+        for (const auto &banner : m_banners)
+            banner->updateGlass();
+    }));
     m_subscriptions.push_back(shell->windowManager()->outputsChanged.connect([this] { schedulePositioning(); }));
     reset();
 }

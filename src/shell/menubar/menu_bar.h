@@ -105,6 +105,22 @@ public:
 
     base::Signal<> controlCenterStyleChanged;
 
+    // Glass/Style ("native" default or "macos") and Glass/Blur (0..1, default 0.5) in shell.conf.
+    enum class GlassStyle {
+        Native,
+        MacOS,
+    };
+    GlassStyle glassStyle() const { return m_glassStyle; }
+    void setGlassStyle(GlassStyle style);
+    void setGlassStyleName(const std::string &name);
+    static std::optional<GlassStyle> glassStyleFromName(const std::string &name);
+    static const char *glassStyleName(GlassStyle style);
+    double glassBlur() const { return m_glassBlur; }
+    void setGlassBlur(double blur);
+
+    base::Signal<> glassStyleChanged;
+    base::Signal<> glassBlurChanged;
+
     // ControlCenter/Controls and ControlCenter/Shapes in shell.conf.
     static const std::vector<std::string> &defaultControlCenterControls();
     const std::vector<std::string> &controlCenterControls() const { return m_controlCenterControls; }
@@ -143,6 +159,10 @@ private:
     bool m_desktopGradientSet = false;
     ControlCenterStyle m_controlCenterStyle = ControlCenterStyle::MacOS;
     bool m_controlCenterStyleSet = false;
+    GlassStyle m_glassStyle = GlassStyle::Native;
+    bool m_glassStyleSet = false;
+    double m_glassBlur = 0.5;
+    bool m_glassBlurSet = false;
     std::vector<std::string> m_controlCenterControls = defaultControlCenterControls();
     bool m_controlCenterControlsSet = false;
     std::vector<std::pair<std::string, std::string>> m_controlCenterShapes;

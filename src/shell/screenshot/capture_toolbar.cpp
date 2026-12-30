@@ -18,6 +18,7 @@
 #include "shell/screenshot/screen_capture.h"
 #include "shell/shell_data.h"
 #include "shell/shell_host.h"
+#include "shell/shell_style.h"
 #include "shell/shell_window.h"
 #include "ui/application.h"
 #include "ui/bubble_shape.h"
@@ -754,7 +755,7 @@ void CaptureTooltip::apply()
         return;
     // Transparent for input: drags on the overlay go on under it.
     popup->setInputRegion(base::Region());
-    const render::GlassParams glass = tooltipGlass(theme.darkMode);
+    const render::GlassParams glass = unifiedGlass(tooltipGlass(theme.darkMode), theme.darkMode, 0.65, 8.0, 9.0, 12.0);
     const base::Rect region(int(std::floor(body.x)), int(std::floor(body.y)), int(std::ceil(body.width)),
                             int(std::ceil(body.height)));
     const double radius = std::min(bubble.radius, std::min(body.width, body.height) / 2);

@@ -13,6 +13,7 @@
 #include "core/main_loop.h"
 #include "shell/shell.h"
 #include "shell/shell_data.h"
+#include "shell/shell_style.h"
 #include "shell/shell_window.h"
 #include "ui/check_box.h"
 #include "ui/color_provider.h"
@@ -309,7 +310,7 @@ void UninstallDialog::updateGlass()
     const bool dark = ui::Theme::current().darkMode;
     m_window->setBackgroundBlur(base::Rect(0, 0, size.width(), size.height()),
                                 int(std::lround(ui::Theme::current().windowRadius)),
-                                dark ? popupGlass(0.17, 0.17, 0.19, 0.8) : popupGlass(1, 1, 1, 0.8));
+                                unifiedGlass(dark ? popupGlass(0.17, 0.17, 0.19, 0.8) : popupGlass(1, 1, 1, 0.8), dark));
 }
 
 void UninstallDialog::close()

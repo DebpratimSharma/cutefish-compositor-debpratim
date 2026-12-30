@@ -126,7 +126,7 @@ private:
     MenuBarPanels *panelsFor(MenuBarPanels::Panel panel) const;
     BarItem *itemFor(MenuBarPanels::Panel panel) const;
     void updateChecked();
-    void updatePlateBlur();
+    void updatePlateBlur(bool force = false);
     void updateStatusItemLimits();
     ui::RectF availableGeometry() const;
     ui::RectF availableGeometryFor(const ShellWindow *bar) const;
@@ -172,6 +172,7 @@ private:
     ui::Color m_fill {0, 0, 0, 0};
     // In window coordinates; empty for none.
     ui::RectF m_blurPlate;
+    uint64_t m_glassGeneration = 0;
     std::vector<base::Subscription> m_subscriptions;
     std::shared_ptr<bool> m_alive = std::make_shared<bool>(true);
 };
