@@ -332,6 +332,7 @@ private:
     void onEffectiveVisibilityChanged(bool wasVisible);
     void placeSheets();
     void updateFrame();
+    bool updatePictureInPictureAlwaysOnTop();
     // Hands the surface tree back to the compositor so it outlives this window's node.
     void detachSurfaceNode();
 
@@ -393,6 +394,8 @@ private:
     bool m_protectedFromControl = false;
     int m_edgeReach = 0;
     bool m_alwaysOnTop = false;
+    bool m_pipTitle = false;
+    bool m_pipAlwaysOnTop = false;
     bool m_surfaceAlwaysOnTop = false;
     bool m_surfaceAboveDock = false;
     bool m_underPanel = false;

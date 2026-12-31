@@ -1063,6 +1063,59 @@ TEST_F(WmTest, AWindowAskingToStayOnTopStacksAboveApplicationsAndBelowTheDock)
     EXPECT_LT(index(dialog), index(dock));
 }
 
+TEST_F(WmTest, PictureInPictureWindowsStackAlwaysOnTopByDefault)
+{
+    Window *app = makeWindow(base::Rect(0, 0, 400, 300));
+    Window *dock = makeWindow(base::Rect(0, 700, 1000, 100));
+    dock->setRole(WindowRole::Dock);
+    auto index = [&](Window *window) {
+        const auto order = manager.windows();
+        return std::find(order.begin(), order.end(), window) - order.begin();
+    };
+
+    Window *firefoxPip = manager.createWindow(
+            makeSurface(base::Size(320, 180)),
+            {.title = "Picture-in-Picture", .requestedSize = {320, 180}});
+    app->activate();
+    EXPECT_TRUE(firefoxPip->isAlwaysOnTop());
+    EXPECT_EQ(layerFor(firefoxPip), StackingLayer::AlwaysOnTop);
+    EXPECT_LT(index(app), index(firefoxPip));
+    EXPECT_LT(index(firefoxPip), index(dock));
+
+    // A regular browser tab that mentions Picture-in-Picture stays normal.
+    Window *article = manager.createWindow(
+            makeSurface(base::Size(800, 600)),
+            {.title = "Picture-in-Picture - YouTube - Google Chrome",
+             .requestedSize = {800, 600}});
+    EXPECT_FALSE(article->isAlwaysOnTop());
+    EXPECT_EQ(layerFor(article), StackingLayer::Normal);
+
+    // Late title changes promote Chromium-style PiP windows and demote when renamed away.
+    article->setTitle("Picture in picture");
+    EXPECT_TRUE(article->isAlwaysOnTop());
+    EXPECT_EQ(layerFor(article), StackingLayer::AlwaysOnTop);
+    article->setTitle("Normal Video");
+    EXPECT_FALSE(article->isAlwaysOnTop());
+    EXPECT_EQ(layerFor(article), StackingLayer::Normal);
+
+    // Explicit WM override still unpins a PiP window even if its title stays PiP-like.
+    firefoxPip->setAlwaysOnTop(false);
+    EXPECT_FALSE(firefoxPip->isAlwaysOnTop());
+    EXPECT_EQ(layerFor(firefoxPip), StackingLayer::Normal);
+    firefoxPip->setTitle("Picture in picture");
+    EXPECT_FALSE(firefoxPip->isAlwaysOnTop());
+
+    // An X11-like surface hint owns always-on-top so withdrawing the hint unpins cleanly.
+    compositor::Surface *hintedSurface = makeSurface(base::Size(320, 180));
+    hintedSurface->setAlwaysOnTop(true);
+    Window *hintedPip = manager.createWindow(
+            hintedSurface, {.title = "Picture-in-Picture", .requestedSize = {320, 180}});
+    EXPECT_TRUE(hintedPip->isAlwaysOnTop());
+    hintedSurface->setAlwaysOnTop(false);
+    EXPECT_FALSE(hintedPip->isAlwaysOnTop());
+    EXPECT_EQ(layerFor(hintedPip), StackingLayer::Normal);
+}
+
 TEST_F(WmTest, MinimizingBackgroundWindowKeepsTheActiveWindow)
 {
     Window *back = makeWindow(base::Rect(0, 0, 200, 200));

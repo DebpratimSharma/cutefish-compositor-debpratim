@@ -8,6 +8,7 @@
 #include <algorithm>
 #include <utility>
 
+#include "base/strings.h"
 #include "compositor/compositor.h"
 #include "compositor/surface.h"
 #include "core/logging.h"
@@ -117,6 +118,13 @@ scene::WindowAnimation::Style animationStyleFor(WindowRole role)
     }
 }
 
+bool isPictureInPictureTitle(std::string_view title)
+{
+    const std::string_view trimmed = base::strings::trimmed(title);
+    return base::strings::equalsIgnoreAsciiCase(trimmed, "picture-in-picture")
+            || base::strings::equalsIgnoreAsciiCase(trimmed, "picture in picture");
+}
+
 } // namespace
 
 Window::Window(WindowManager *manager, compositor::Surface *rootSurface, const std::string &title,
@@ -154,6 +162,7 @@ Window::Window(WindowManager *manager, compositor::Surface *rootSurface, const s
     m_visual = std::make_unique<WindowVisualController>(this);
     if (m_node)
         m_rootSurface->reparentNode(visualNode());
+    updatePictureInPictureAlwaysOnTop();
 }
 
 scene::Node *Window::visualNode() const
@@ -539,11 +548,37 @@ bool Window::isAlwaysOnTop() const
 
 void Window::setAlwaysOnTop(bool alwaysOnTop)
 {
+    m_pipAlwaysOnTop = false;
     if (alwaysOnTop == m_alwaysOnTop)
         return;
     m_alwaysOnTop = alwaysOnTop;
     if (m_manager)
         m_manager->onWindowStackingChanged(this);
+}
+
+bool Window::updatePictureInPictureAlwaysOnTop()
+{
+    const bool isPip = m_role == WindowRole::Normal && !isPopup()
+            && isPictureInPictureTitle(m_title);
+    if (isPip == m_pipTitle)
+        return false;
+    m_pipTitle = isPip;
+    if (isPip) {
+        if (!m_alwaysOnTop && !m_surfaceAlwaysOnTop) {
+            m_alwaysOnTop = true;
+            m_pipAlwaysOnTop = true;
+            return true;
+        }
+        return false;
+    }
+    if (m_pipAlwaysOnTop) {
+        m_pipAlwaysOnTop = false;
+        if (m_alwaysOnTop) {
+            m_alwaysOnTop = false;
+            return true;
+        }
+    }
+    return false;
 }
 
 void Window::setUnderPanel(bool underPanel)
@@ -699,6 +734,8 @@ void Window::setTitle(const std::string &title)
     if (title == m_title)
         return;
     m_title = title;
+    if (updatePictureInPictureAlwaysOnTop() && m_manager)
+        m_manager->onWindowStackingChanged(this);
     forEachObserver(this, m_observers, [this](WindowObserver *observer) {
         observer->onWindowTitleChanged(this);
     });
@@ -735,6 +772,7 @@ void Window::setRole(WindowRole role)
     if (role == m_role)
         return;
     m_role = role;
+    updatePictureInPictureAlwaysOnTop();
     if (auto *animation = dynamic_cast<scene::WindowAnimation *>(m_node); animation && !isPopup()) {
         const bool anchored = m_rootSurface && m_rootSurface->placementAnchor();
         animation->setStyle(role == WindowRole::Normal && anchored ? scene::WindowAnimation::Style::Popup
